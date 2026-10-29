@@ -1,0 +1,70 @@
+mod input;
+mod net;
+
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+
+#[tauri::command]
+fn core_version() -> &'static str {
+    mdesk_core::version()
+}
+
+/// Shows the main window, creating it again if it was closed (closing destroys the webview to save RAM).
+fn open_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_focus();
+        return;
+    }
+    let _ = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+        .title("mDesk")
+        .inner_size(960.0, 640.0)
+        .build();
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            core_version,
+            input::input_permissions,
+            input::input_test_start,
+            input::input_test_stop,
+            net::device_info,
+            net::devices,
+            net::open_pairing,
+            net::close_pairing,
+            net::pair,
+            net::unpair
+        ])
+        .setup(|app| {
+            net::start(app.handle());
+            let open = MenuItem::with_id(app, "open", "Open mDesk", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit mDesk", true, None::<&str>)?;
+            TrayIconBuilder::with_id("tray")
+                .icon(app.default_window_icon().expect("bundle icon").clone())
+                .tooltip("mDesk")
+                .menu(&Menu::with_items(app, &[&open, &quit])?)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "open" => open_window(app),
+                    "quit" => net::quit(app),
+                    _ => {}
+                })
+                .build(app)?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // A pairing code left showing in a closed window would keep accepting guesses.
+            if let WindowEvent::Destroyed = event {
+                let _ = net::close_pairing(window.state());
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building mDesk")
+        .run(|_app, event| {
+            // Closing the last window sends no exit code: keep running in the tray. "Quit" sends Some(0).
+            if let RunEvent::ExitRequested { code: None, api, .. } = event {
+                api.prevent_exit();
+            }
+        });
+}

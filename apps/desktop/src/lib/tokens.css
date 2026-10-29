@@ -1,0 +1,106 @@
+/* mDesk visual system ("Instrument"). Approved design: docs/design.md.
+   Contrast (WCAG AA) is checked for every text/background pair listed there. */
+:root {
+  --bg: #0b0c0e;
+  --panel: #121418;
+  --raise: #1a1d22;
+  --line: #262a30;
+  --text: #ecedef;
+  --muted: #9ba1a9;
+  --accent: #ff5a1f;
+  --on-accent: #140803;
+  --ok: #8fe36b;
+  --dot: #23272d;
+
+  --font: "Geist Variable", system-ui, sans-serif;
+  --mono: "Geist Mono Variable", ui-monospace, monospace;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  --radius-s: 6px;
+  --radius: 10px;
+  --radius-l: 14px;
+
+  --target: 44px; /* minimum touch/click target */
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --dur: 160ms;
+  --pulse: 1.6s; /* seam glow on an active link */
+
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f4f3ef;
+    --panel: #ffffff;
+    --raise: #ecebe6;
+    --line: #d9d7d0;
+    --text: #141517;
+    --muted: #5c6068;
+    --accent: #c73a0c;
+    --on-accent: #ffffff;
+    --ok: #1f7a1f;
+    --dot: #cfcdc6;
+    color-scheme: light;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur: 0ms;
+    --pulse: 0s;
+  }
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.mono {
+  font-family: var(--mono);
+  letter-spacing: 0.04em;
+}
+
+.label {
+  font-family: var(--mono);
+  letter-spacing: 0.04em;
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.dots {
+  background-image: radial-gradient(var(--dot) 1.2px, transparent 1.4px);
+  background-size: 22px 22px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
