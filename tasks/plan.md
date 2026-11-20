@@ -22,7 +22,7 @@ copies none of its code. The goal is to be lighter and faster than TwinDesk, whi
   - notifications, texts and calls
   - new ideas go to the backlog
 - **Stack:** Tauri 2 and Rust.
-- **License:** clean rewrite. The user picks mDesk's license (see Open Questions).
+- **License:** MIT. Clean rewrite, so TwinDesk's GPL-3.0 doesn't apply.
 
 ## Architecture decisions
 
@@ -186,7 +186,7 @@ and the screen stream (Task 23) to take about twice their share.
 2. ~~A GitHub repo for CI~~ Done: aashishrajdev/mDesk, public.
 3. Apple Developer ID ($99 a year) for signing: yes or no?
 4. Android shell in Kotlin with the Rust core, instead of Tauri's Android mode: OK?
-5. mDesk's license: MIT, Apache-2.0, GPL-3.0, or closed source?
+5. ~~mDesk's license~~ Done: MIT.
 
 ## Backlog (after v1)
 
