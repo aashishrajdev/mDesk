@@ -74,12 +74,12 @@ impl Node {
                 _ = cancel.notified() => return Err(Error::Cancelled),
                 turn = SENDING.acquire() => turn,
             };
-            let mut file = File::open(&path).await?;
-            let meta = file.metadata().await?;
-            if !meta.is_file() {
+            // Checked before opening: Windows answers "access denied" when asked to open a folder.
+            if !tokio::fs::metadata(&path).await?.is_file() {
                 return Err(io::Error::new(io::ErrorKind::InvalidInput, "only files can be sent, not folders").into());
             }
-            let size = meta.len();
+            let mut file = File::open(&path).await?;
+            let size = file.metadata().await?.len();
             let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
             let mut tick = self.progress(id, &peer, &name, false, size);
             let (mut send, mut recv) = conn.open_bi().await?;

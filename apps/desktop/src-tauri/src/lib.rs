@@ -1,5 +1,7 @@
+mod clipboard;
 mod input;
 mod net;
+mod transfers;
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -25,8 +27,11 @@ fn open_window(app: &AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(transfers::Transfers::default())
         .invoke_handler(tauri::generate_handler![
             core_version,
+            clipboard::share_clipboard,
             input::input_permissions,
             input::input_test_start,
             input::input_test_stop,
@@ -35,10 +40,14 @@ pub fn run() {
             net::open_pairing,
             net::close_pairing,
             net::pair,
-            net::unpair
+            net::unpair,
+            transfers::pick_files,
+            transfers::send_files,
+            transfers::stop_transfers
         ])
         .setup(|app| {
             net::start(app.handle());
+            clipboard::start(app.handle());
             let open = MenuItem::with_id(app, "open", "Open mDesk", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit mDesk", true, None::<&str>)?;
             TrayIconBuilder::with_id("tray")

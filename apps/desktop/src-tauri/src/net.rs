@@ -2,9 +2,11 @@
 
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 
-use mdesk_core::{DEFAULT_PORT, Error, Event, Node, PROTOCOL_VERSION};
+use mdesk_core::{DEFAULT_PORT, Error, Event, Message, Node, PROTOCOL_VERSION};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::{clipboard::Clipboard, transfers::Transfers};
 
 pub struct Net {
     /// Or why it could not start, say another mDesk already holds the port.
@@ -13,7 +15,7 @@ pub struct Net {
 }
 
 impl Net {
-    fn node(&self) -> Result<&Node, String> {
+    pub fn node(&self) -> Result<&Node, String> {
         self.node.as_ref().map_err(|e| format!("Networking is off: {e}"))
     }
 }
@@ -27,10 +29,39 @@ pub fn start(app: &AppHandle) {
     });
     let node = match started {
         Ok((node, mut events)) => {
+            // Linux may have no Downloads folder set up.
+            match app.path().download_dir().or_else(|_| app.path().home_dir().map(|h| h.join("Downloads"))) {
+                Ok(dir) => node.set_download_dir(dir.join("mDesk")),
+                Err(e) => eprintln!("files can't be received: {e}"),
+            }
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 while let Some(e) = events.recv().await {
-                    let _ = app.emit("net", event_json(e));
+                    match e {
+                        Event::Message { from, message: Message::Clipboard(clip) } => {
+                            let app = app.clone();
+                            // Awaited, so two quick copies land in order.
+                            let _ = tauri::async_runtime::spawn_blocking(move || {
+                                let Some(clipboard) = app.try_state::<Clipboard>() else { return };
+                                if clipboard.shared_with(&from)
+                                    && let Err(e) = clipboard.write(clip)
+                                {
+                                    eprintln!("clipboard not received: {e}");
+                                }
+                            })
+                            .await;
+                        }
+                        // Not passed on one by one: there can be thousands. The UI polls while any run.
+                        Event::TransferProgress { id, peer, incoming, done, total, .. } => {
+                            if app.state::<Transfers>().progress(id, &peer, incoming, done, total) {
+                                let _ = app.emit("net", json!({ "type": "transfer", "fingerprint": peer }));
+                            }
+                        }
+                        Event::TransferEnded { id, result } => app.state::<Transfers>().end(id, result.err()),
+                        e => {
+                            let _ = app.emit("net", event_json(e));
+                        }
+                    }
                 }
             });
             Ok(node)
@@ -106,16 +137,22 @@ pub fn device_info(net: State<Net>) -> Result<Value, String> {
     }))
 }
 
-/// Paired peers with their round-trip time in ms (null when not connected), and nearby devices.
+/// Paired peers with their round-trip time in ms (null when not connected), nearby devices and
+/// file transfers.
 #[tauri::command]
-pub fn devices(net: State<Net>) -> Result<Value, String> {
+pub fn devices(app: AppHandle, net: State<Net>, transfers: State<Transfers>) -> Result<Value, String> {
     let node = net.node()?;
+    let clipboard = app.try_state::<Clipboard>();
     let peers: Vec<Value> = node
         .peers()
         .into_iter()
         .map(|p| {
             let rtt = node.rtt(&p.fingerprint).map(|d| d.as_secs_f64() * 1000.0);
-            json!({ "name": p.name, "kind": p.kind, "fingerprint": p.fingerprint, "addr": p.addr, "rtt": rtt })
+            let shared = clipboard.as_ref().is_some_and(|c| c.shared_with(&p.fingerprint));
+            json!({
+                "name": p.name, "kind": p.kind, "fingerprint": p.fingerprint, "addr": p.addr, "rtt": rtt,
+                "clipboard": shared,
+            })
         })
         .collect();
     let mut nearby = node.nearby();
@@ -125,7 +162,7 @@ pub fn devices(net: State<Net>) -> Result<Value, String> {
         .into_iter()
         .map(|d| json!({ "name": d.name, "kind": d.kind, "fingerprint": d.fingerprint, "addr": d.addr, "version": d.version }))
         .collect();
-    Ok(json!({ "peers": peers, "nearby": nearby }))
+    Ok(json!({ "peers": peers, "nearby": nearby, "transfers": transfers.json() }))
 }
 
 /// Shows a new 6-digit code for the other device to type.

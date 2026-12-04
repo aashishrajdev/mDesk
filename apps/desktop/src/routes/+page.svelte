@@ -1,25 +1,31 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
+  import { getCurrentWebview } from "@tauri-apps/api/webview";
   import Pair from "$lib/Pair.svelte";
   import Button from "$lib/ui/Button.svelte";
   import DeviceTile from "$lib/ui/DeviceTile.svelte";
-  import { KIND, ms, updateNote, type Me, type Nearby, type NetEvent, type Peer } from "$lib/net";
+  import Segmented from "$lib/ui/Segmented.svelte";
+  import { KIND, ms, transferText, updateNote } from "$lib/net";
+  import type { Me, Nearby, NetEvent, Peer, Transfer } from "$lib/net";
 
   let version = $state("");
   let me = $state<Me>();
   let offline = $state(""); // why networking could not start
   let peers = $state<Peer[]>([]);
   let nearby = $state<Nearby[]>([]);
+  let transfers = $state<Transfer[]>([]);
   let mismatch = $state<Record<string, number>>({}); // peer fingerprint → its protocol version
   let selected = $state<string>(); // fingerprint whose side panel is open
   let pairing = $state(false);
   let pairTo = $state("");
   let unpairing = $state(false);
-  let unpairError = $state("");
+  let panelError = $state(""); // why the last action in the side panel failed
+  let dropOn = $state<string>(); // fingerprint of the peer that files are dragged over
   let visible = $state(document.visibilityState === "visible");
 
   const unpaired = $derived(nearby.filter((n) => !peers.some((p) => p.fingerprint === n.fingerprint)));
+  const busy = $derived(transfers.some((t) => t.running));
   const sel = $derived(selected === me?.fingerprint ? me : peers.find((p) => p.fingerprint === selected));
 
   invoke<string>("core_version").then((v) => (version = v));
@@ -29,14 +35,15 @@
   );
 
   async function refresh() {
-    ({ peers, nearby } = await invoke<{ peers: Peer[]; nearby: Nearby[] }>("devices"));
+    type Devices = { peers: Peer[]; nearby: Nearby[]; transfers: Transfer[] };
+    ({ peers, nearby, transfers } = await invoke<Devices>("devices"));
   }
 
-  // Live link status: re-read every 2 s while the window is visible.
+  // Live link status: re-read every 2 s while the window is visible, and faster while files move.
   $effect(() => {
     if (!me || !visible) return;
     refresh();
-    const timer = setInterval(refresh, 2000);
+    const timer = setInterval(refresh, busy ? 250 : 2000);
     return () => clearInterval(timer);
   });
 
@@ -51,9 +58,24 @@
     return () => void off.then((stop) => stop());
   });
 
+  // The webview only gets file paths from this event, never from the page's own drop events.
+  $effect(() => {
+    const off = getCurrentWebview().onDragDropEvent(({ payload: e }) => {
+      if (e.type === "leave") return void (dropOn = undefined);
+      const { x, y } = e.position.toLogical(devicePixelRatio);
+      const fp = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-peer]")?.dataset.peer;
+      dropOn = e.type === "drop" ? undefined : fp;
+      if (e.type === "drop" && fp) {
+        open(fp);
+        act("send_files", fp, { paths: e.paths });
+      }
+    });
+    return () => void off.then((stop) => stop());
+  });
+
   function open(fp?: string) {
     pairing = false;
-    unpairError = "";
+    panelError = "";
     selected = fp;
   }
 
@@ -63,14 +85,20 @@
     pairing = true;
   }
 
+  /** Runs a command on a peer, then shows what is really in effect. */
+  async function act(command: string, fingerprint: string, args = {}) {
+    panelError = "";
+    try {
+      await invoke(command, { fingerprint, ...args });
+    } catch (e) {
+      panelError = String(e);
+    }
+    await refresh();
+  }
+
   async function unpair(fp: string) {
     unpairing = true;
-    unpairError = "";
-    try {
-      await invoke("unpair", { fingerprint: fp }); // the "unpaired" event then closes the panel
-    } catch (e) {
-      unpairError = String(e);
-    }
+    await act("unpair", fp); // the "unpaired" event then closes the panel
     unpairing = false;
   }
 
@@ -100,7 +128,7 @@
   <main class="dots">
     <div class="label">01 / Your desk</div>
     <h1>Your desk</h1>
-    <p>Computers running mDesk on this network show up here. Click one to pair it or see its link.</p>
+    <p>Computers running mDesk on this network show up here. Click one to pair it, or drop files on it to send them.</p>
     {#if offline}<p class="error" role="alert">{offline}</p>{/if}
 
     <div class="tiles">
@@ -118,12 +146,20 @@
         </div>
       {/if}
       {#each peers as p (p.fingerprint)}
-        <div class="slot">
+        {@const t = transfers.find((t) => t.peer === p.fingerprint && (t.running || t.failed))}
+        <div class="slot" data-peer={p.fingerprint}>
           <DeviceTile
             name={p.name}
             os={KIND[p.kind]}
-            detail={mismatch[p.fingerprint] ? "Update mDesk" : p.rtt == null ? "Not connected" : ms(p.rtt)}
+            detail={mismatch[p.fingerprint]
+              ? "Update mDesk"
+              : t
+                ? transferText(t)
+                : p.rtt == null
+                  ? "Not connected"
+                  : ms(p.rtt)}
             linked={p.rtt != null}
+            dropping={dropOn === p.fingerprint}
             selected={selected === p.fingerprint}
             onclick={() => open(p.fingerprint)}
           />
@@ -167,8 +203,34 @@
         {#if mismatch[sel.fingerprint] && me}
           <p class="error">{updateNote(sel.name, mismatch[sel.fingerprint], me.version)}</p>
         {/if}
+        {#if "clipboard" in sel}
+          <div class="setting">
+            <span>Share clipboard</span>
+            <Segmented
+              label="Share clipboard with {sel.name}"
+              bind:on={() => sel.clipboard, (on) => act("share_clipboard", sel.fingerprint, { on })}
+            />
+          </div>
+          {@const moved = transfers.filter((t) => t.peer === sel.fingerprint)}
+          <Button disabled={sel.rtt == null} onclick={() => act("pick_files", sel.fingerprint)}>Send files…</Button>
+          {#each moved as t (t.incoming)}
+            <div class="transfer">
+              <p aria-live={t.running ? "off" : "polite"}>{transferText(t)}</p>
+              {#if t.running}
+                <progress aria-label={transferText(t)} max="100" value={t.percent ?? undefined}></progress>
+              {/if}
+              {#if t.error}<p class="error">{t.error}</p>{/if}
+              {#if t.incoming}<p class="label">Saved in Downloads/mDesk</p>{/if}
+            </div>
+          {/each}
+          {#if moved.length}
+            <Button variant="quiet" onclick={() => act("stop_transfers", sel.fingerprint)}>
+              {moved.some((t) => t.running) ? "Cancel transfers" : "Clear"}
+            </Button>
+          {/if}
+        {/if}
         {#if sel !== me}
-          {#if unpairError}<p class="error" role="alert">{unpairError}</p>{/if}
+          {#if panelError}<p class="error" role="alert">{panelError}</p>{/if}
           <span class="push"></span>
           <Button variant="quiet" disabled={unpairing} onclick={() => unpair(sel.fingerprint)}>
             {unpairing ? "Unpairing…" : `Unpair ${sel.name}`}
@@ -287,6 +349,29 @@
   .stats dd {
     margin: 4px 0 0;
     font-size: 20px;
+  }
+  .setting {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .transfer {
+    display: grid;
+    gap: var(--space-2);
+  }
+  progress {
+    width: 100%;
+    height: 4px;
+    appearance: none;
+    border: 0;
+  }
+  progress::-webkit-progress-bar {
+    background: var(--line);
+    border-radius: 2px;
+  }
+  progress::-webkit-progress-value {
+    background: var(--accent);
+    border-radius: 2px;
   }
   aside p {
     margin: 0;
