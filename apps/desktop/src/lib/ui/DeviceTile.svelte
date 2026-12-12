@@ -6,6 +6,7 @@
     linked = false,
     selected = false,
     thisDevice = false,
+    dropping = false,
     onclick,
   }: {
     name: string;
@@ -14,11 +15,12 @@
     linked?: boolean;
     selected?: boolean;
     thisDevice?: boolean;
+    dropping?: boolean; // files are being dragged over it
     onclick?: () => void;
   } = $props();
 </script>
 
-<button class="tile" class:selected class:this-device={thisDevice} aria-pressed={selected} {onclick}>
+<button class="tile" class:selected class:this-device={thisDevice} class:dropping aria-pressed={selected} {onclick}>
   <span class="top">
     <span class="label os"><span class="led" class:linked aria-hidden="true"></span>{os}</span>
     {#if thisDevice}<span class="mono you">THIS DEVICE</span>{/if}
@@ -49,6 +51,10 @@
   }
   .selected {
     border: 1.5px solid var(--accent);
+  }
+  .dropping {
+    border: 1.5px dashed var(--accent);
+    background: var(--raise);
   }
   .top {
     display: flex;
