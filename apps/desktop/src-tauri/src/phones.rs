@@ -90,6 +90,12 @@ pub fn on_event(app: &AppHandle, node: &Node, e: &Event) -> bool {
             phones.show(app, from, picture.as_ref());
             return true;
         }
+        Event::Sound { from, sound } => {
+            if let Some(page) = lock(&phones.screens).get(from).and_then(|s| s.page.as_ref()) {
+                let _ = page.send(InvokeResponseBody::Raw([&[2], &sound[..]].concat()));
+            }
+            return true;
+        }
         Event::Disconnected(from) | Event::Unpaired(from) => {
             lock(&phones.notices).remove(from);
             return false;
@@ -146,12 +152,12 @@ impl Phones {
             screens.insert(phone.clone(), Shown { live, ..Default::default() });
         }
         if let Ok(node) = app.state::<Net>().node() {
-            tell(node, &phone, Message::Mirror(false));
+            tell(node, &phone, Message::Mirror { on: false, sound: false });
         }
     }
 }
 
-/// One flag byte (1: key picture), width, height, time, then the H.264 data. Big endian.
+/// One flag byte (1: key picture, 2: not a picture but sound, with nothing else in front), width, height, time, then the H.264 data. Big endian.
 fn pack(p: &Picture) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(13 + p.data.len());
     bytes.push(p.key.into());
@@ -189,16 +195,18 @@ pub async fn open_screen(app: AppHandle, fingerprint: String) {
 }
 
 /// Sends the phone's screen to `screen`, frame by frame, as `pack` lays it out. An empty one ends
-/// it. The phone's user has to agree first. Called again, it asks for a key picture.
+/// it. The phone's user has to agree first. Called again, it asks for a key picture. With `sound`, the
+/// phone's sound goes there, too, and the phone is quiet.
 #[tauri::command]
 pub async fn watch_screen(
     net: State<'_, Net>,
     phones: State<'_, Phones>,
     fingerprint: String,
     screen: Channel<InvokeResponseBody>,
+    sound: bool,
 ) -> Result<(), String> {
     lock(&phones.screens).entry(fingerprint.clone()).or_default().page = Some(screen);
-    net.node()?.send(&fingerprint, &Message::Mirror(true)).await.map_err(|e| e.to_string())
+    net.node()?.send(&fingerprint, &Message::Mirror { on: true, sound }).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]

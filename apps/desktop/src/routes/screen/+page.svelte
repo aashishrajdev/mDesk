@@ -13,12 +13,16 @@
   let size = "";
   let dim = $state(localStorage.dim === "1"); // the phone's own screen stays dark
 
+  let loud = $state(localStorage.sound === "1"); // its sound plays here, and not on the phone
+  let audio: AudioContext | undefined;
+  let next = 0; // when the next part of it plays
+
   const fail = (e: unknown) => ((shown = false), (note = String(e)));
 
   async function watch() {
     const screen = new Channel<ArrayBuffer>();
     screen.onmessage = picture;
-    await invoke("watch_screen", { fingerprint, screen }).catch(fail);
+    await invoke("watch_screen", { fingerprint, screen, sound: loud }).catch(fail);
   }
 
   function draw(frame: VideoFrame) {
@@ -33,6 +37,29 @@
     frame.close();
   }
 
+  // `SoundSender` in the core says how it comes.
+  function play(sound: Int16Array) {
+    if (!loud) return;
+    audio ??= new AudioContext({ sampleRate: 48000, latencyHint: "interactive" });
+    const part = audio.createBuffer(2, sound.length / 2, 48000);
+    for (const side of [0, 1]) part.getChannelData(side).forEach((_, i, to) => (to[i] = sound[i * 2 + side] / 32768));
+    // 60 ms ahead, so that a late part is no gap. More than 120 ms, and lips would move before the words.
+    if (next < audio.currentTime) next = audio.currentTime + 0.06;
+    if (next > audio.currentTime + 0.12) return;
+    const source = audio.createBufferSource();
+    source.buffer = part;
+    source.connect(audio.destination);
+    source.start(next);
+    next += part.duration;
+  }
+
+  function listen() {
+    loud = !loud;
+    localStorage.sound = loud ? "1" : "";
+    audio?.resume();
+    watch();
+  }
+
   // The layout is in phones.rs, `pack`.
   function picture(message: ArrayBuffer) {
     if (!message.byteLength) {
@@ -42,6 +69,7 @@
       return;
     }
     const head = new DataView(message);
+    if (head.getUint8(0) === 2) return play(new Int16Array(message.slice(1)));
     const [key, width, height] = [head.getUint8(0) === 1, head.getUint16(1), head.getUint16(3)];
     const data = new Uint8Array(message, 13);
     if (key && (size !== `${width}x${height}` || decoder?.state !== "configured")) {
@@ -149,7 +177,8 @@
 <nav aria-label="Phone buttons">
   <Button variant="quiet" onclick={() => touch("back")}>Back</Button>
   <Button variant="quiet" onclick={() => touch("home")}>Home</Button>
-  <Button variant="quiet" onclick={() => touch("recents")}>Recent apps</Button>
+  <Button variant="quiet" onclick={() => touch("recents")}>Recents</Button>
+  <Button variant="quiet" onclick={listen}>{loud ? "Sound on phone" : "Sound here"}</Button>
   <Button variant="quiet" onclick={() => touch({ dim: (dim = !dim) })}>{dim ? "Light up phone" : "Dim phone"}</Button>
 </nav>
 

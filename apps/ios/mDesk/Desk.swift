@@ -88,8 +88,7 @@ final class Desk {
             values.isExcludedFromBackup = true
             try dir.setResourceValues(values)
             // shortcut: iOS calls every phone "iPhone"; let the user name it when someone pairs two.
-            let ipad = UIDevice.current.userInterfaceIdiom == .pad
-            try await Core.start(dir: dir, name: UIDevice.current.name, downloads: .documentsDirectory, ipad: ipad)
+            try await Core.start(dir: dir, name: UIDevice.current.name, downloads: .documentsDirectory, ipad: !isPhone)
             let service = try await Core.ask("service") as? Core.JSON
             if let port = service?["port"] as? Int32, let txt = service?["txt"] as? [String: String] {
                 nearby = Nearby(port: port, txt: txt)
@@ -228,11 +227,12 @@ final class Desk {
         try await Core.ask("wantText", ["fingerprint": device.fingerprint])
     }
 
-    /// Asks a computer for an extra screen of this many pixels. Again for a whole picture, nil to stop.
-    func extend(_ device: Device, _ size: CGSize?) async {
+    /// Asks a computer for an extra screen of this many pixels, and for what it plays. Again for a whole picture,
+    /// nil to stop.
+    func extend(_ device: Device, _ size: CGSize?, sound: Bool = false) async {
         let size = size ?? .zero
         do {
-            try await Core.ask("extend", ["fingerprint": device.fingerprint, "width": size.width, "height": size.height])
+            try await Core.ask("extend", ["fingerprint": device.fingerprint, "width": size.width, "height": size.height, "sound": sound])
         } catch {} // Not connected: it has none by now, and gets asked again.
     }
 

@@ -100,15 +100,15 @@ pub enum Message {
     NoticeGone(String),
     /// Computer to phone: answer a notification, or swipe it away when there is no text.
     Answer { key: String, text: Option<String> },
-    /// Computer to phone: show me your screen, or stop.
-    Mirror(bool),
+    /// Computer to phone: show me your screen, or stop. With `sound`, what it plays is heard here instead.
+    Mirror { on: bool, sound: bool },
     /// Computer to phone: a finger, or a key, on the mirrored screen.
     Touch(Touch),
     /// iPhone or iPad to computer: send what you copied last. It heard nothing while it was closed.
     WantClipboard,
     /// Phone or tablet to computer: use me as an extra screen, this many pixels wide and high. The same
-    /// again asks for a key picture. None stops it.
-    Extend(Option<(u16, u16)>),
+    /// again asks for a key picture. None stops it. With `sound`, what the computer plays is heard on it instead.
+    Extend { size: Option<(u16, u16)>, sound: bool },
     /// Computer to phone or tablet: why it has no screen for it.
     NoScreen(String),
 }

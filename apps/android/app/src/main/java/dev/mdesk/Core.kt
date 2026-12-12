@@ -23,6 +23,10 @@ object Core {
     @JvmStatic
     external fun picture(data: ByteArray, width: Int, height: Int, key: Boolean, time: Long): Int
 
+    /** Sends what this phone plays: 48,000 times a second left and right, as 16 bit. False when nobody hears it. */
+    @JvmStatic
+    external fun sound(data: ByteArray): Boolean
+
     /** The text of a QR code in a camera picture. */
     @JvmStatic
     external fun qr(luma: ByteArray, stride: Int, width: Int, height: Int): String?
@@ -34,6 +38,10 @@ object Core {
     /** Called by Rust with the pictures of a computer's extra screen, and null when they end. */
     @JvmStatic
     fun onPicture(data: ByteArray?, width: Int, height: Int, key: Boolean) = Player.show(data, width, height, key)
+
+    /** Called by Rust with what the computer plays. */
+    @JvmStatic
+    fun onSound(data: ByteArray) = Speaker.play(data)
 
     suspend fun ask(command: String, vararg args: Pair<String, Any?>): String =
         withContext(Dispatchers.IO) { call(command, JSONObject(mapOf(*args)).toString()) }

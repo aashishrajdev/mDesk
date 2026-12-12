@@ -21,6 +21,9 @@
   let mismatch = $state<Record<string, number>>({}); // peer fingerprint → its protocol version
   let selected = $state<string>(); // fingerprint whose side panel is open
   let pairing = $state(false);
+  let menu = $state(false);
+  let update = $state(""); // how the update goes
+  let updating = $state(false);
   let pairTo = $state("");
   let unpairing = $state(false);
   let panelError = $state(""); // why the last action in the side panel failed
@@ -112,6 +115,19 @@
     unpairing = false;
   }
 
+  async function checkForUpdates() {
+    updating = true;
+    update = "Looking…";
+    try {
+      const found = await invoke<string | null>("find_update");
+      update = found ? `Installing mDesk ${found}. mDesk starts again when it is ready.` : "This is the newest version.";
+      if (found) return await invoke("install_update"); // and mDesk is gone
+    } catch (e) {
+      update = String(e);
+    }
+    updating = false;
+  }
+
   // Moves focus into a panel when it opens, and back to what opened it when it closes.
   function focusIn(panel: HTMLElement) {
     const opener = document.activeElement as HTMLElement | null;
@@ -120,11 +136,19 @@
   }
 </script>
 
-<svelte:window onkeydown={(e) => e.key === "Escape" && open()} />
+{#snippet cross()}
+  <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+    <path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="1.6" />
+  </svg>
+{/snippet}
+
+<svelte:window onkeydown={(e) => e.key === "Escape" && (menu ? (menu = false) : open())} />
 <svelte:document onvisibilitychange={() => (visible = document.visibilityState === "visible")} />
 
 <header>
-  <img src="/icon.svg" width="32" height="32" alt="" />
+  <button class="logo" aria-label="Menu" aria-expanded={menu} onclick={() => (menu = !menu)}>
+    <img src="/icon.svg" width="32" height="32" alt="" />
+  </button>
   <span class="brand">mDesk</span>
   <span class="label chip">core {version}</span>
   <span class="push"></span>
@@ -132,6 +156,20 @@
 </header>
 
 <div class="row">
+  {#if menu}
+    <aside class="menu" aria-labelledby="menu-title" tabindex="-1" {@attach focusIn}>
+      <button class="close" aria-label="Close menu" onclick={() => (menu = false)}>{@render cross()}</button>
+      <div>
+        <div class="label">Version {version}</div>
+        <h2 id="menu-title">mDesk</h2>
+      </div>
+      <Button variant="primary" disabled={updating} onclick={checkForUpdates}>Check for updates</Button>
+      {#if update}<p class="error" role="status">{update}</p>{/if}
+      {#if me?.kind === "mac"}
+        <p class="label">After an update, macOS asks again for Accessibility and Screen Recording.</p>
+      {/if}
+    </aside>
+  {/if}
   <main class="dots">
     <div class="label">01 / Your desk</div>
     <h1>Your desk</h1>
@@ -186,11 +224,7 @@
 
   {#if (pairing && me) || sel}
     <aside aria-labelledby="panel-title" tabindex="-1" {@attach focusIn}>
-      <button class="close" aria-label="Close panel" onclick={() => open()}>
-        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-          <path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="1.6" />
-        </svg>
-      </button>
+      <button class="close" aria-label="Close panel" onclick={() => open()}>{@render cross()}</button>
       {#if pairing && me}
         <Pair {me} devices={unpaired} bind:to={pairTo} />
       {:else if sel}
@@ -257,7 +291,7 @@
               <Button onclick={() => act("stop_extra", sel.fingerprint)}>Stop</Button>
             </div>
             <p class="label">Place it in System Settings, Displays.</p>
-          {:else if me?.kind === "mac" && ["ipad", "android"].includes(sel.kind) && !sel.web && sel.rtt != null}
+          {:else if me?.kind === "mac" && ["ipad", "iphone", "android"].includes(sel.kind) && !sel.web && sel.rtt != null}
             <p class="label">To use it as an extra screen, open mDesk on {sel.name} and tap Extra screen.</p>
           {/if}
           <div class="setting">
@@ -308,6 +342,14 @@
     gap: 10px;
     padding: 12px 20px;
     border-bottom: 1px solid var(--line);
+  }
+  .logo {
+    display: grid;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: var(--radius);
+    cursor: pointer;
   }
   .brand {
     font-weight: 600;
@@ -373,6 +415,11 @@
     gap: 20px;
     background: var(--panel);
     border-left: 1px solid var(--line);
+  }
+  .menu {
+    width: 280px;
+    border-left: 0;
+    border-right: 1px solid var(--line);
   }
   .close {
     position: absolute;

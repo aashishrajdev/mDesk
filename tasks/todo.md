@@ -581,7 +581,10 @@ device decodes it in hardware and sends touches back as places on that screen. I
       about 1 s. Not measured on a real iPad over Wi-Fi.)*
 - [x] A tap clicks where the finger is, a drag drags, two fingers scroll, a long press right-clicks *(In the simulator:
       the Mac hears the right places. Not tried with a real pointer.)*
-- [ ] The same on an iPhone and on Android, and from Windows and Linux *(Android: works on a Nothing phone with Android 17: upright, sideways, closed and opened again. With a window that moves 60 times a second, about 58 pictures a second arrive and 49 are shown, because some arrive two at a time. Not checked: clicks and typing)*
+- [ ] The same on an iPhone and on Android, and from Windows and Linux *(Android: works on a Nothing phone with
+      Android 17: upright, sideways, closed and opened again, and taps. With a window that moves 60 times a second, about
+      58 pictures a second arrive and 49 are shown, because some arrive two at a time. Not checked: typing. iPhone: works
+      in the simulator, upright and sideways, with taps and typing)*
 - [x] The computer shows that its screen is being watched, and one click stops it
 
 **Verification:** core test for the stream; a measured delay; manual on real devices.
@@ -604,6 +607,38 @@ device decodes it in hardware and sends touches back as places on that screen. I
 **Dependencies:** 32
 **Files:** `apps/desktop/src-tauri/src/extra/`
 **Scope:** L
+
+### Task 52: Choose where a shared screen's sound plays
+**Description:** While a phone's screen is on the computer, the computer can play the phone's sound. While a device is an
+extra screen, it can play the Mac's. The sound goes as it is (48 kHz, stereo, 16 bits), and silence isn't sent.
+
+**Acceptance criteria:**
+- [x] An iPhone or iPad as an extra screen plays the Mac's sound, the Mac is quiet meanwhile, and it's back after
+      *(checked in the iPhone simulator: the sound arrives and the Mac is quiet. Nobody has listened to it yet)*
+- [ ] The same on an Android phone
+- [ ] An Android phone's sound plays on the computer, and the phone is quiet meanwhile
+- [ ] Sound and picture stay within 100 ms of each other
+
+**Verification:** core test for the stream; by ear on real devices.
+**Dependencies:** 23, 32
+**Files:** `crates/core/src/phone.rs`, `apps/desktop/src-tauri/src/extra/mac.m`, `apps/ios/mDesk/Screen.swift`, `apps/android/`
+**Scope:** M
+
+### Task 53: Updates from inside the app
+**Description:** A click on the logo opens a panel with "Check for updates". It asks GitHub for the latest release,
+downloads the right installer, checks its address and SHA-256, and installs it.
+
+**Acceptance criteria:**
+- [x] Says so when there's nothing newer *(checked against GitHub from the simulator)*
+- [x] A damaged download is refused *(test)*
+- [ ] A real update works on Mac, Windows, Linux and Android *(needs a full release on GitHub first; the swap of the
+      Mac app is tested with a made-up disk image)*
+- [x] On an iPhone or iPad it says that a new version is out. Apple allows no more than that
+
+**Verification:** tests in `crates/core/src/update.rs` and `apps/desktop/src-tauri/src/update.rs`; manual with a release.
+**Dependencies:** 28
+**Files:** `crates/core/src/update.rs`, `apps/desktop/src-tauri/src/update.rs`, `apps/android/`, `apps/ios/mDesk/Update.swift`
+**Scope:** M
 
 ### Task 51: An iPhone's or iPad's notifications on the computer
 **Description:** iOS gives its notifications to paired Bluetooth accessories (ANCS), not to apps. The computer acts as

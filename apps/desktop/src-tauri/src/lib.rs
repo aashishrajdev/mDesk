@@ -6,6 +6,7 @@ mod phones;
 mod saved;
 mod sharing;
 mod transfers;
+mod update;
 mod web;
 
 use tauri::menu::{Menu, MenuItem};
@@ -57,7 +58,9 @@ pub fn run() {
             sharing::set_side,
             transfers::pick_files,
             transfers::send_files,
-            transfers::stop_transfers
+            transfers::stop_transfers,
+            update::find_update,
+            update::install_update
         ])
         .setup(|app| {
             net::start(app.handle());

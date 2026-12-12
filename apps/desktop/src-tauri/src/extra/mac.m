@@ -1,6 +1,7 @@
 // An extra screen that isn't there: macOS draws it, this captures it and encodes it. mac.rs is the
 // other side.
 
+#import <CoreAudio/CoreAudio.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
@@ -34,6 +35,8 @@
 /// Returns false when the next picture has to be a key picture.
 typedef bool (*OnPicture)(void *to, const uint8_t *data, size_t size, bool key, uint64_t micros);
 typedef void (*OnEnd)(void *to);
+/// What `SoundSender` in the core wants.
+typedef void (*OnSound)(void *to, const uint8_t *data, size_t size);
 
 static const double RATE = 60; // shortcut: an iPad Pro can show 120; raise it when someone asks.
 
@@ -42,8 +45,11 @@ static const double RATE = 60; // shortcut: an iPad Pro can show 120; raise it w
     void *to;
     OnPicture picture;
     OnEnd ended;
+    OnSound sound;
     CGVirtualDisplay *display;
     SCStream *stream;
+    SCStreamConfiguration *config;
+    bool loud; // the device plays what this Mac plays
     VTCompressionSessionRef encoder;
     /// Everything below is only touched on this queue.
     dispatch_queue_t queue;
@@ -56,6 +62,7 @@ static const double RATE = 60; // shortcut: an iPad Pro can show 120; raise it w
 @implementation Extra
 
 - (void)stream:(SCStream *)from didOutputSampleBuffer:(CMSampleBufferRef)sample ofType:(SCStreamOutputType)type {
+    if (type == SCStreamOutputTypeAudio) return [self hear:sample];
     // Without a picture it only says that nothing changed.
     CVPixelBufferRef pixels = CMSampleBufferGetImageBuffer(sample);
     if (!pixels || stopped) return;
@@ -63,6 +70,25 @@ static const double RATE = 60; // shortcut: an iPad Pro can show 120; raise it w
     CVPixelBufferRelease(last);
     last = pixels;
     [self encode];
+}
+
+/// From a float for each side to 16 bit, left and right in turns.
+- (void)hear:(CMSampleBufferRef)sample {
+    struct { AudioBufferList list; AudioBuffer right; } parts;
+    CMBlockBufferRef block = NULL;
+    if (stopped || CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(sample, NULL, &parts.list, sizeof parts, NULL, NULL, 0, &block) != noErr) return;
+    if (parts.list.mNumberBuffers == 2) {
+        const float *left = parts.list.mBuffers[0].mData, *right = parts.right.mData;
+        size_t count = parts.list.mBuffers[0].mDataByteSize / sizeof(float);
+        NSMutableData *data = [NSMutableData dataWithLength:count * 4];
+        int16_t *to16 = data.mutableBytes;
+        for (size_t i = 0; i < count; i++) {
+            to16[i * 2] = (int16_t)(fmaxf(-1, fminf(1, left[i])) * 32767);
+            to16[i * 2 + 1] = (int16_t)(fmaxf(-1, fminf(1, right[i])) * 32767);
+        }
+        sound(to, data.bytes, data.length);
+    }
+    CFRelease(block);
 }
 
 /// On the queue.
@@ -125,6 +151,38 @@ static const double RATE = 60; // shortcut: an iPad Pro can show 120; raise it w
 }
 
 @end
+
+/// The output that mDesk muted. 0 for none.
+static AudioObjectID muted;
+
+static bool mute(AudioObjectID device, bool on) {
+    AudioObjectPropertyAddress what = {kAudioDevicePropertyMute, kAudioDevicePropertyScopeOutput, kAudioObjectPropertyElementMain};
+    UInt32 now, size = sizeof now, want = on;
+    // Not when the user did it already: then it stays muted afterwards, too.
+    return AudioObjectGetPropertyData(device, &what, 0, NULL, &size, &now) == noErr && now != want &&
+           AudioObjectSetPropertyData(device, &what, 0, NULL, sizeof want, &want) == noErr;
+}
+
+static void unmute(void) {
+    if (muted) mute(muted, false);
+    muted = 0;
+}
+
+/// Keeps this Mac quiet while a device plays its sound. Always called on the same thread, and at the end.
+// shortcut: only the output that is in use now, and some screens can't be muted; follow a change of the output
+// when someone asks.
+static void hush(bool on) {
+    static int devices;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ atexit(unmute); });
+    devices += on ? 1 : -1;
+    if (!devices) return unmute();
+    if (muted) return;
+    AudioObjectPropertyAddress what = {kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+    AudioObjectID device = 0;
+    UInt32 size = sizeof device;
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &what, 0, NULL, &size, &device) == noErr && mute(device, true)) muted = device;
+}
 
 static SCDisplay *find(CGDirectDisplayID id, NSError **error) {
     // It takes a moment until a new screen is known everywhere.
@@ -234,6 +292,7 @@ static NSString *begin(Extra *e, NSString *name, uint32_t serial, int32_t width,
     config.colorMatrix = kCGDisplayStreamYCbCrMatrix_ITU_R_709_2;
     config.queueDepth = 5;
     SCContentFilter *filter = [[SCContentFilter alloc] initWithDisplay:shown excludingWindows:@[]];
+    e->config = config;
     e->stream = [[SCStream alloc] initWithFilter:filter configuration:config delegate:e];
     if (![e->stream addStreamOutput:e type:SCStreamOutputTypeScreen sampleHandlerQueue:e->queue error:&error]) {
         return error.localizedDescription;
@@ -249,6 +308,7 @@ static NSString *begin(Extra *e, NSString *name, uint32_t serial, int32_t width,
 }
 
 static void end(Extra *e) {
+    if (e->loud) hush(false);
     if (e->stream) {
         dispatch_semaphore_t done = dispatch_semaphore_create(0);
         [e->stream stopCaptureWithCompletionHandler:^(NSError *_) { dispatch_semaphore_signal(done); }];
@@ -272,7 +332,7 @@ static void end(Extra *e) {
 
 /// Blocks for up to a few seconds. Null when it fails: `why` then says why, and goes to `free`.
 void *mdesk_extra_start(
-    const char *name, uint32_t serial, int32_t width, int32_t height, OnPicture picture, OnEnd ended, void *to, char **why
+    const char *name, uint32_t serial, int32_t width, int32_t height, OnPicture picture, OnEnd ended, OnSound sound, void *to, char **why
 ) {
     @autoreleasepool {
         NSString *problem = @"An extra screen needs macOS 12.3 or newer.";
@@ -282,6 +342,7 @@ void *mdesk_extra_start(
                 e->to = to;
                 e->picture = picture;
                 e->ended = ended;
+                e->sound = sound;
                 e->queue = dispatch_queue_create("mdesk.extra", DISPATCH_QUEUE_SERIAL);
                 problem = begin(e, @(name), serial, width, height);
                 if (!problem) return (void *)CFBridgingRetain(e);
@@ -304,6 +365,25 @@ void mdesk_extra_refresh(void *extra) {
         atomic_store(&e->wantsKey, true);
         [e encode];
     });
+}
+
+/// Whether the device plays what this Mac plays. Returns false before macOS 13, which can't capture it.
+bool mdesk_extra_sound(void *extra, bool on) {
+    @autoreleasepool {
+        Extra *e = (__bridge Extra *)extra;
+        if (on == e->loud) return true;
+        if (![e->config respondsToSelector:@selector(setCapturesAudio:)]) return false;
+        NSError *error;
+        if (on && ![e->stream addStreamOutput:e type:SCStreamOutputTypeAudio sampleHandlerQueue:e->queue error:&error]) return false;
+        if (!on) [e->stream removeStreamOutput:e type:SCStreamOutputTypeAudio error:&error];
+        e->config.capturesAudio = on;
+        e->config.sampleRate = 48000;
+        e->config.channelCount = 2;
+        [e->stream updateConfiguration:e->config completionHandler:^(NSError *_) {}];
+        e->loud = on;
+        hush(on);
+        return true;
+    }
 }
 
 /// Where it is among the other screens, in points.

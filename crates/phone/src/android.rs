@@ -14,7 +14,7 @@ use jni::{
 use mdesk_core::Picture;
 use serde_json::Value;
 
-use crate::{Result, SCREEN};
+use crate::{Result, SCREEN, SOUND};
 
 /// `Core.start(dir, name, downloads)`: does nothing when it already runs.
 #[unsafe(no_mangle)]
@@ -31,6 +31,7 @@ pub extern "system" fn Java_dev_mdesk_Core_start<'a>(
         let downloads: String = env.get_string(&downloads)?.into();
         let (vm, class) = (env.get_java_vm()?, env.new_global_ref(&class)?);
         let (screen_vm, screen_class) = (env.get_java_vm()?, class.clone());
+        let (sound_vm, sound_class) = (env.get_java_vm()?, class.clone());
         let tell = move |event: &Value| {
             if let Err(e) = tell(&vm, &class, event) {
                 eprintln!("the app did not hear an event: {e}");
@@ -41,7 +42,12 @@ pub extern "system" fn Java_dev_mdesk_Core_start<'a>(
                 eprintln!("the app did not get a picture: {e}");
             }
         };
-        crate::start(Path::new(&dir), name, downloads.into(), Arc::new(tell), show)
+        let hear = move |sound: &[u8]| {
+            if let Err(e) = hear(&sound_vm, &sound_class, sound) {
+                eprintln!("the app did not get a sound: {e}");
+            }
+        };
+        crate::start(Path::new(&dir), name, downloads.into(), Arc::new(tell), show, hear)
     };
     if let Err(e) = start() {
         throw(&mut env, &*e);
@@ -92,6 +98,14 @@ pub extern "system" fn Java_dev_mdesk_Core_picture<'a>(
     screen.send(picture).map_or(-1, jint::from)
 }
 
+/// `Core.sound(data)`: sends what this phone plays. False when nobody hears it any more.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_mdesk_Core_sound<'a>(env: JNIEnv<'a>, _class: JClass<'a>, data: JByteArray<'a>) -> jboolean {
+    let sound = SOUND.lock().unwrap_or_else(PoisonError::into_inner);
+    let (Some(sound), Ok(data)) = (&*sound, env.convert_byte_array(&data)) else { return 0 };
+    sound.send(data).is_ok().into()
+}
+
 /// `Core.qr(luma, stride, width, height)`: the text of a QR code in a camera picture, or null.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_mdesk_Core_qr<'a>(
@@ -134,6 +148,13 @@ fn show(vm: &JavaVM, class: &GlobalRef, picture: Option<&Picture>) -> jni::error
         let (width, height, key) = picture.map_or((0, 0, false), |p| (p.width, p.height, p.key));
         let args = [JValue::Object(&data), JValue::Int(width.into()), JValue::Int(height.into()), JValue::Bool(key.into())];
         env.call_static_method(class, "onPicture", "([BIIZ)V", &args).map(drop)
+    })
+}
+
+fn hear(vm: &JavaVM, class: &GlobalRef, sound: &[u8]) -> jni::errors::Result<()> {
+    with_app(vm, class, |env, class| {
+        let data = env.byte_array_from_slice(sound)?;
+        env.call_static_method(class, "onSound", "([B)V", &[JValue::Object(&data)]).map(drop)
     })
 }
 

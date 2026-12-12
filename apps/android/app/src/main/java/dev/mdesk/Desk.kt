@@ -92,10 +92,11 @@ object Desk {
 
     fun refused(why: String?) = state.update { it.copy(refused = why) }
 
-    /** Asks a computer for an extra screen of this many pixels. Again for a key picture, null to stop. */
-    suspend fun extend(device: Device, size: IntSize?) {
+    /** Asks a computer for an extra screen of this many pixels, and for what it plays. Again for a key picture, null to stop. */
+    suspend fun extend(device: Device, size: IntSize?, sound: Boolean = false) {
+        val (width, height) = (size?.width ?: 0) to (size?.height ?: 0)
         // Not connected: it has none by now, and gets asked again.
-        val _ = runCatching { Core.ask("extend", "fingerprint" to device.fingerprint, "width" to (size?.width ?: 0), "height" to (size?.height ?: 0)) }
+        val _ = runCatching { Core.ask("extend", "fingerprint" to device.fingerprint, "width" to width, "height" to height, "sound" to sound) }
     }
 
     fun stopExtra(device: Device) = scope.launch { extend(device, null) }
@@ -159,7 +160,7 @@ object Desk {
                 "ended" -> return@launch ended(e)
                 "text" -> return@launch if (known(fingerprint)?.clipboard == true) copy(e.getString("text")) else Unit
                 "answer" -> return@launch answer(e)
-                "mirror" -> return@launch mirror(fingerprint, e.getBoolean("on"))
+                "mirror" -> return@launch mirror(fingerprint, e.getBoolean("on"), e.getBoolean("sound"))
                 "touch" -> return@launch if (state.value.showing == fingerprint && known(fingerprint)?.touch == true) {
                     TouchService.instance?.touch(e.get("touch")) ?: say("Your computer can't tap here yet. ${TouchService.help(context)}")
                 } else Unit
@@ -191,13 +192,13 @@ object Desk {
         runCatching { NoticeService.instance?.answer(e.getString("key"), text) }.onFailure { say(it.message) }
     }
 
-    private fun mirror(fingerprint: String, on: Boolean) {
+    private fun mirror(fingerprint: String, on: Boolean, sound: Boolean) {
         val device = known(fingerprint) ?: return
         val showing = state.value.showing == fingerprint
         when {
             !on -> if (showing) ScreenService.stop(context)
-            showing -> ScreenService.instance?.refresh()
-            else -> ScreenService.ask(context, device)
+            showing && (!sound || Listener.allowed(context)) -> ScreenService.instance?.run { refresh(); sound(sound) }
+            else -> ScreenService.ask(context, device, sound)
         }
     }
 

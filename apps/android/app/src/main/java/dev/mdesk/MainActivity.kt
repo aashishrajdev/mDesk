@@ -138,6 +138,7 @@ private fun App(blocked: Boolean) = CompositionLocalProvider(LocalColors provide
     var tab by rememberSaveable { mutableStateOf(Tab.Desk) }
     var chosen by rememberSaveable { mutableStateOf<String?>(null) } // which computer, when there are several
     var pairing by rememberSaveable { mutableStateOf(false) }
+    var menu by rememberSaveable { mutableStateOf(false) }
     val paired = state.devices.filter { it.paired }
     val device = paired.find { it.fingerprint == chosen } ?: paired.find { it.rtt != null } ?: paired.firstOrNull()
     LaunchedEffect(state.paired) {
@@ -169,7 +170,7 @@ private fun App(blocked: Boolean) = CompositionLocalProvider(LocalColors provide
     }
     paired.find { it.fingerprint == state.extending }?.let { return@CompositionLocalProvider Extra(it, state) }
     Column(Modifier.fillMaxSize().background(c.bg).safeDrawingPadding().imePadding()) {
-        Header(device, paired) { chosen = it }
+        Header(device, paired, { menu = true }) { chosen = it }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val wide = maxWidth >= 720.dp
             when {
@@ -190,6 +191,7 @@ private fun App(blocked: Boolean) = CompositionLocalProvider(LocalColors provide
         }
         if (device != null && shared == null && !pairing) Tabs(tab) { tab = it }
     }
+    Menu(menu) { menu = false }
 }
 
 @Composable
@@ -201,16 +203,16 @@ private fun Page(content: @Composable ColumnScope.() -> Unit) = Column(
 
 /** Which computer this is about, and how the link to it is. With several, a tap takes the next one. */
 @Composable
-private fun Header(device: Device?, paired: List<Device>, choose: (String) -> Unit) {
+private fun Header(device: Device?, paired: List<Device>, menu: () -> Unit, choose: (String) -> Unit) {
     val c = LocalColors.current
     Row(
         Modifier.fillMaxWidth().drawBehind { drawRect(c.line, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) }
             .then(if (paired.size < 2) Modifier else Modifier.press { choose(paired[(paired.indexOf(device) + 1) % paired.size].fingerprint) })
-            .padding(16.dp, 12.dp),
-        Arrangement.spacedBy(12.dp),
+            .padding(8.dp, 4.dp, 16.dp, 4.dp),
+        Arrangement.spacedBy(4.dp),
         Alignment.CenterVertically,
     ) {
-        Image(painterResource(R.drawable.logo), null, Modifier.size(32.dp))
+        Image(painterResource(R.drawable.logo), "Menu", Modifier.clip(Shape).press(menu).padding(8.dp).size(32.dp))
         Column(Modifier.weight(1f)) {
             Label(device?.name ?: "mDesk", size = 18.sp, bold = true, lines = 1)
             if (device != null) {

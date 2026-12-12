@@ -6,7 +6,7 @@
 /// Null when it runs, else why it doesn't.
 char *mdesk_start(
     const char *dir, const char *name, const char *downloads, bool ipad, void (*on_event)(const char *),
-    void (*on_picture)(const uint8_t *data, size_t size, bool key)
+    void (*on_picture)(const uint8_t *data, size_t size, bool key), void (*on_sound)(const uint8_t *data, size_t size)
 );
 void mdesk_stop(void);
 /// Waits for the answer: {"ok": …} or {"error": "…"}.

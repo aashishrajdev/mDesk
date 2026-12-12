@@ -32,6 +32,11 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "linux": {
+      "deb": {
+        "depends": ["curl"]
+      }
+    },
     "macOS": {
       "signingIdentity": "-"
     }

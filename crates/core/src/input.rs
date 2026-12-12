@@ -202,6 +202,10 @@ impl Node {
                     tokio::spawn(self.clone().receive_screen(from.clone(), stream));
                     continue;
                 }
+                Ok(OneWay::Sound) => {
+                    tokio::spawn(self.clone().receive_sound(from.clone(), stream));
+                    continue;
+                }
                 Err(_) => continue,
             };
             let Some(inputs) = self.state().inputs.clone() else { continue };

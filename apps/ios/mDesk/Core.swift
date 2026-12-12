@@ -17,7 +17,9 @@ enum Core {
             let why = mdesk_start(dir.path, name, downloads.path, ipad, { json in
                 guard let json, let event = Core.parse(String(cString: json)) else { return }
                 DispatchQueue.main.async { Desk.shared.on(event) }
-            }, { data, size, key in Player.shared.show(UnsafeBufferPointer(start: data, count: size), key: key) })
+            }, { data, size, key in
+                Player.shared.show(UnsafeBufferPointer(start: data, count: size), key: key)
+            }, { data, size in Speaker.shared.play(UnsafeBufferPointer(start: data, count: size)) })
             if let why = take(why) { throw Failure(errorDescription: why) }
         }
     }

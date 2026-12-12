@@ -1,6 +1,6 @@
 //! shortcut: only a Mac can add a screen so far; Windows and Linux are Task 33.
 
-use mdesk_core::{Screen, ScreenSender};
+use mdesk_core::{Screen, ScreenSender, SoundSender};
 
 pub enum Extra {}
 
@@ -16,6 +16,14 @@ impl Extra {
     }
 
     pub fn refresh(&self) {
+        match *self {}
+    }
+
+    pub fn has_sound(&self) -> bool {
+        match *self {}
+    }
+
+    pub fn play_on(&self, _: Option<SoundSender>) {
         match *self {}
     }
 

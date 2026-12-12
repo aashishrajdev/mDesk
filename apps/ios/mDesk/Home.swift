@@ -11,6 +11,7 @@ struct Home: View {
     @State private var chosen: String? // which computer, when there are several
     @State private var pairing = false
     @State private var typing = false // the keyboard needs the room
+    @State private var menu = false
     private var desk: Desk { .shared }
 
     var body: some View {
@@ -19,7 +20,7 @@ struct Home: View {
         GeometryReader { space in
             let wide = space.size.width >= 720
             VStack(spacing: 0) {
-                Header(device: device, computers: computers) { chosen = $0 }
+                Header(device: device, computers: computers, menu: { menu = true }) { chosen = $0 }
                 Divide()
                 Group {
                     if !desk.shared.isEmpty {
@@ -50,6 +51,16 @@ struct Home: View {
                     Tabs(tabs: wide ? [.pad, .files] : Tab.allCases, now: wide && tab == .desk ? .pad : tab) { tab = $0 }
                 }
             }
+        }
+        .accessibilityHidden(menu)
+        .overlay(alignment: .leading) {
+            ZStack(alignment: .leading) {
+                if menu {
+                    Color.black.opacity(0.5).ignoresSafeArea().onTapGesture { menu = false }.accessibilityHidden(true)
+                    SideMenu { menu = false }.transition(.move(edge: .leading))
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: menu)
         }
         .foregroundStyle(Color.ink).tint(.signal).background(Color.bg)
         .fullScreenCover(isPresented: Binding { desk.extending != nil } set: { if !$0 { desk.extending = nil } }) {
@@ -96,11 +107,13 @@ private func ms(_ rtt: Double) -> String { rtt < 1 ? "<1 ms" : "\(Int(rtt.rounde
 private struct Header: View {
     let device: Device?
     let computers: [Device]
+    let menu: () -> Void
     let choose: (String) -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            Image("Logo").resizable().frame(width: 32, height: 32).accessibilityHidden(true)
+            Button(action: menu) { Image("Logo").resizable().frame(width: 32, height: 32).frame(width: 44, height: 44).contentShape(.rect) }
+                .buttonStyle(.plain).accessibilityLabel("Menu").padding(.horizontal, -6)
             VStack(alignment: .leading, spacing: 2) {
                 Text(device?.name ?? "mDesk").font(.headline).lineLimit(1)
                 if let device {
@@ -181,8 +194,8 @@ private struct Overview: View {
             link("Trackpad and keyboard", "Move the pointer and type from here") { open(.pad) }
         }
         Flow(from: device.name, to: here) {
-            // shortcut: Windows and Linux can't add a screen yet, and an iPhone can't turn sideways here: Task 33.
-            if device.kind == "mac", UIDevice.current.userInterfaceIdiom == .pad {
+            // shortcut: Windows and Linux can't add a screen yet: Task 33.
+            if device.kind == "mac" {
                 link("Extra screen", "Drag windows over from \(device.name), and touch them here") { Desk.shared.extending = device.fingerprint }
                     .disabled(!device.linked)
                 Divide()

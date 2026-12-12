@@ -80,6 +80,8 @@ The [Android app](#get-mdesk) pairs by scanning a code, and stays linked while i
 - **The phone's screen** opens in a window on the computer. Click to tap, drag to swipe, type to write. The phone
   asks you first, every time. **Dim phone** makes its own screen as dark as it goes meanwhile; Android can't switch it
   off and still share it.
+- **Choose where its sound plays:** on the phone, or on the computer with **Sound here**. Some apps don't let others
+  hear them, and those stay quiet.
 - **Photos, files and copied text** go both ways. **Share** in any app sends to the computer.
 - **The phone is a trackpad and keyboard** for the computer.
 - **The phone or tablet is an extra touch screen for a Mac,** the same way as [an iPad](#your-iphone-and-ipad).
@@ -93,9 +95,11 @@ The [iPhone and iPad app](#get-mdesk) pairs by scanning a code, and links again 
 - **Copied text** goes both ways with a tap. What you copy on the computer while mDesk is open on the phone is ready to
   paste by itself.
 - **On an iPad** the trackpad sits next to everything else.
-- **An iPad is an extra screen for a Mac.** Tap **Extra screen**, then drag windows over. It's as sharp as the iPad,
-  upright or sideways, and you can touch it: one finger clicks and drags, two scroll, and holding still is a right
-  click. The logo in the corner has the keyboard, and the way out.
+- **An iPad or iPhone is an extra screen for a Mac.** Tap **Extra screen**, then drag windows over. It's as sharp as the
+  device, upright or sideways, and you can touch it: one finger clicks and drags, two scroll, and holding still is a
+  right click. The logo in the corner has the keyboard, and the way out.
+- **The Mac's sound can play there too.** Switch on **Play sound here** behind the same logo. The Mac is quiet
+  meanwhile.
 
 iOS pauses apps you leave, so mDesk is linked only while it's open. It also lets no app read other apps' notifications
 or move a pointer, so those stay with Android.
@@ -205,7 +209,7 @@ computer and choose its place under **Share mouse and keyboard**.
 
 **For the iPhone or iPad app,** open it, allow the camera and the local network, and scan the same code.
 
-**For the extra screen,** your Mac needs macOS 12.3 or newer. The first time, allow mDesk in System Settings, under
+**For the extra screen,** your Mac needs macOS 12.3 or newer, and macOS 13 for its sound. The first time, allow mDesk in System Settings, under
 **Privacy & Security**: **Screen & System Audio Recording** for the picture, and **Accessibility** for touches. Then quit
 mDesk and open it again. Where the new screen sits next to the others is under **Displays**. mDesk only ever sends that
 screen, never what's on your other ones.
@@ -223,6 +227,10 @@ Keep the page in your bookmarks. If the computer gets a new network address, pai
 in the pairing panel.
 
 **On Linux,** sharing the mouse and keyboard needs X11, GNOME 45 or newer, or KDE Plasma 6.1 or newer.
+
+**To update mDesk,** click the logo at the top, then **Check for updates**. On a computer or an Android phone it
+downloads the new version from this page, checks it and installs it. Apple lets only the App Store do that, so on an
+iPhone or iPad it just tells you.
 
 ## Private by design
 
@@ -276,10 +284,12 @@ The look is described in [docs/design.md](docs/design.md).
 | iPhone and iPad app: files, copied text, trackpad | Built, tested in the simulator only |
 | Its share button and its screen on the computer | Planned |
 | Texts and calls on the computer | Planned |
-| The iPad as an extra touch screen for a Mac | Built, tested in the simulator only |
+| The iPad or iPhone as an extra touch screen for a Mac | Built, tested in the simulator only |
 | The same on an Android phone or tablet | Works on one phone (Android 17) |
-| The same with iPhone, Windows and Linux | **Next** |
-| Sound, camera and microphone between devices | Planned |
+| The same from Windows and Linux | **Next** |
+| Choose which device plays the sound of a shared screen | Built |
+| Updates from inside the app | Built, waiting for the first full release |
+| Camera and microphone between devices | Planned |
 
 The full plan is in [tasks/plan.md](tasks/plan.md), and the details of every step in [tasks/todo.md](tasks/todo.md).
 

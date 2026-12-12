@@ -168,6 +168,7 @@ passed yet.
 
 ### Phase 7: Sound and camera
 - [ ] Task 34: Hear one device's sound on another
+- [ ] Task 52: Choose where a shared screen's sound plays (built, not yet heard on real devices)
 - [ ] Task 35: A phone's camera and microphone on the computer
 - [ ] Task 36: That camera as a webcam in other apps
 
@@ -193,6 +194,7 @@ passed yet.
 - [ ] Task 27: First-run setup: permissions walkthrough, autostart and tray menu
 - [ ] Task 28: Release installers for every desktop, plus the Android APK
 - [ ] Task 29: Measure mDesk against its targets
+- [ ] Task 53: Updates from inside the app (built, waiting for the first full release)
 
 ### Checkpoint: Done. Every target in the table is met or explained.
 

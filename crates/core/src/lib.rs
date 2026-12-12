@@ -11,6 +11,7 @@ mod phone;
 mod proto;
 mod session;
 mod store;
+mod update;
 
 pub use clipboard::{Clip, MAX_CLIP};
 pub use desk::{Desk, Neighbour, Remote, Screen, Side, Verdict};
@@ -18,12 +19,13 @@ pub use discovery::NearbyDevice;
 pub use files::{NewFile, Transfer};
 pub use identity::web_tls;
 pub use input::{Button, Control, Held, Input, InputEvent};
-pub use phone::{Act, Notice, Picture, ScreenSender, Touch};
+pub use phone::{Act, Notice, Picture, ScreenSender, SoundSender, Touch};
 #[cfg(target_os = "ios")]
 pub use proto::IPAD;
 pub use proto::{DeviceKind, Message, PROTOCOL_VERSION};
 pub use session::{DEFAULT_PORT, Event, Node};
 pub use store::Peer;
+pub use update::{Update, newer};
 
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")

@@ -6,13 +6,13 @@ struct ExtraScreen: View {
     let device: Device
     @Environment(\.displayScale) private var scale
     @State private var typing = false
+    @AppStorage("sound") private var sound = false
     private var desk: Desk { .shared }
 
     var body: some View {
         GeometryReader { space in
             let size = CGSize(width: space.size.width * scale, height: space.size.height * scale)
             ZStack {
-                Color.black
                 Glass(label: "Screen of \(device.name)", picture: desk.picture ?? size, send: send)
                     .opacity(desk.picture == nil ? 0 : 1)
                 notes
@@ -22,12 +22,17 @@ struct ExtraScreen: View {
             }
             .overlay(alignment: .bottomTrailing) { options }
             // Again when this device turns, or the link comes back.
-            .task(id: [size.width, size.height, device.linked ? 1 : 0, desk.refused == nil ? 1 : 0]) { await ask(size) }
+            .task(id: [size.width, size.height, device.linked ? 1 : 0, desk.refused == nil ? 1 : 0, sound ? 1 : 0]) { await ask(size) }
         }
-        .ignoresSafeArea()
+        // An iPhone's camera and round corners would hide the corners of windows.
+        .ignoresSafeArea(isPhone ? .keyboard : .all).background(.black)
         .statusBarHidden().persistentSystemOverlays(.hidden).defersSystemGestures(on: .all)
         .foregroundStyle(Color.ink).tint(.signal)
+        .onChange(of: sound, initial: true) { Speaker.shared.use(sound) }
+        .onAppear { Turning.sideways(true) }
         .onDisappear {
+            Turning.sideways(false)
+            Speaker.shared.use(false)
             (desk.picture, desk.refused) = (nil, nil)
             Task { await desk.extend(device, nil) }
         }
@@ -36,10 +41,12 @@ struct ExtraScreen: View {
     /// Until there is a picture. It also comes back by itself this way.
     private func ask(_ size: CGSize) async {
         guard device.linked, desk.refused == nil else { return }
-        repeat {
-            await desk.extend(device, size)
+        // An iPhone is about to turn, and each size costs the computer a new screen.
+        if isPhone, desk.picture == nil, size.width < size.height { try? await Task.sleep(for: .seconds(1.5)) }
+        while !Task.isCancelled {
+            await desk.extend(device, size, sound: sound)
             repeat { try? await Task.sleep(for: .seconds(1.5)) } while desk.picture != nil && !Task.isCancelled
-        } while !Task.isCancelled
+        }
     }
 
     private func send(_ act: Act?) { desk.act(device, act) }
@@ -65,11 +72,33 @@ struct ExtraScreen: View {
     private var options: some View {
         Menu {
             Button("Keyboard", systemImage: "keyboard") { typing = true }
+            Toggle("Play sound here", systemImage: "speaker.wave.2", isOn: $sound)
             Button("Stop being a screen", systemImage: "xmark") { desk.extending = nil }
         } label: {
             Image("Logo").resizable().frame(width: 32, height: 32).clipShape(.rect(cornerRadius: 8)).padding(8)
         }
         .opacity(0.6).padding(8).accessibilityLabel("Screen options")
+    }
+}
+
+/// An iPhone stays upright, except as a screen: there it starts sideways, also when its turning is locked.
+final class Turning: NSObject, UIApplicationDelegate {
+    private static var free = !isPhone
+
+    func application(_ app: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        isPhone ? (Self.free ? .allButUpsideDown : .portrait) : .all
+    }
+
+    static func sideways(_ on: Bool) {
+        guard isPhone, let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
+        free = on
+        var top = scene.keyWindow?.rootViewController
+        while let next = top?.presentedViewController { top = next }
+        top?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        guard on else { return } // back to upright by itself
+        let turn = { scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) }
+        // While the page is still coming in, iOS says no.
+        if top?.transitionCoordinator?.animate(alongsideTransition: nil, completion: { _ in turn() }) != true { turn() }
     }
 }
 
@@ -163,6 +192,67 @@ final class Player: @unchecked Sendable {
             about[kCMSampleAttachmentKey_NotSync] = !key
         }
         return sample
+    }
+}
+
+/// Plays what the computer plays, as `SoundSender` in the core has it. The core calls it on its own threads.
+final class Speaker: @unchecked Sendable {
+    static let shared = Speaker()
+    private let lock = NSLock()
+    private let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)!
+    private var on = false
+    private var engine: AVAudioEngine?
+    private var player = AVAudioPlayerNode()
+    private var next: AVAudioFramePosition = 0 // when what comes next is played
+
+    func use(_ on: Bool) {
+        lock.withLock {
+            guard self.on != on else { return }
+            self.on = on
+            // Also heard when the side switch is on silent: the user asked for it.
+            try? AVAudioSession.sharedInstance().setCategory(.playback)
+            if !on {
+                engine?.stop()
+                engine = nil
+                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            }
+        }
+    }
+
+    func play(_ data: UnsafeBufferPointer<UInt8>) {
+        lock.withLock {
+            let frames = data.count / 4
+            guard on, frames > 0, start(), let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)) else { return }
+            buffer.frameLength = AVAudioFrameCount(frames)
+            data.withMemoryRebound(to: Int16.self) { samples in
+                for side in 0..<2 {
+                    for i in 0..<frames { buffer.floatChannelData![side][i] = Float(samples[i * 2 + side]) / 32768 }
+                }
+            }
+            let now = player.lastRenderTime.flatMap(player.playerTime)?.sampleTime ?? 0
+            // 60 ms ahead, so that a late part is no gap. More than 120 ms, and lips would move before the words.
+            if next < now { next = now + 2_880 }
+            guard next < now + 5_760 else { return }
+            player.scheduleBuffer(buffer, at: AVAudioTime(sampleTime: next, atRate: format.sampleRate))
+            next += AVAudioFramePosition(frames)
+        }
+    }
+
+    /// Again when the headphones were pulled out, or after a call.
+    private func start() -> Bool {
+        if engine?.isRunning == true { return true }
+        let engine = AVAudioEngine()
+        player = AVAudioPlayerNode()
+        next = 0
+        engine.attach(player)
+        engine.connect(player, to: engine.mainMixerNode, format: format)
+        do {
+            try AVAudioSession.sharedInstance().setActive(true)
+            try engine.start()
+        } catch { return false }
+        player.play()
+        self.engine = engine
+        return true
     }
 }
 

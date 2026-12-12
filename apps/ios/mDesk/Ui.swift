@@ -1,5 +1,7 @@
 import SwiftUI
 
+@MainActor let isPhone = UIDevice.current.userInterfaceIdiom == .phone
+
 /// The colors of apps/desktop/src/lib/tokens.css. Their contrast is checked in docs/design.md.
 extension Color {
     static let bg = Color(dark: 0x0B0C0E, light: 0xF4F3EF)

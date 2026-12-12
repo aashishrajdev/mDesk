@@ -16,7 +16,7 @@ use std::{
 };
 
 use mdesk_core::{
-    Act, Clip, DEFAULT_PORT, Event, Input, InputEvent, Message, Node, Notice, PROTOCOL_VERSION, Picture, Screen, ScreenSender,
+    Act, Clip, DEFAULT_PORT, Event, Input, InputEvent, Message, Node, Notice, PROTOCOL_VERSION, Picture, Screen, ScreenSender, SoundSender,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -33,19 +33,22 @@ struct Core {
 static CORE: Mutex<Option<Core>> = Mutex::new(None);
 /// This device's screen, while a computer shows it.
 static SCREEN: Mutex<Option<ScreenSender>> = Mutex::new(None);
+/// What it plays, while that is heard on the computer.
+static SOUND: Mutex<Option<SoundSender>> = Mutex::new(None);
 
 fn core() -> MutexGuard<'static, Option<Core>> {
     CORE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Does nothing when it already runs. `tell` hears events, on a few threads. `show` gets the pictures of a
-/// computer's extra screen, and None when they end.
+/// computer's extra screen, and None when they end. `hear` gets what the computer plays.
 fn start(
     dir: &Path,
     name: String,
     downloads: PathBuf,
     tell: Arc<dyn Fn(&Value) + Send + Sync>,
     show: impl Fn(Option<&Picture>) + Send + 'static,
+    hear: impl Fn(&[u8]) + Send + 'static,
 ) -> Result<()> {
     let mut core = core();
     if core.is_some() {
@@ -67,10 +70,10 @@ fn start(
     });
     runtime.spawn(async move {
         while let Some(event) = events.recv().await {
-            if let Event::Picture { picture, .. } = &event {
-                show(picture.as_ref());
-            } else if let Some(json) = event_json(event) {
-                tell(&json);
+            match &event {
+                Event::Picture { picture, .. } => show(picture.as_ref()),
+                Event::Sound { sound, .. } => hear(sound),
+                _ => _ = event_json(event).map(|json| tell(&json)),
             }
         }
     });
@@ -126,6 +129,7 @@ struct Args {
     notice: Option<Notice>,
     width: f64,
     height: f64,
+    sound: bool,
     txt: HashMap<String, String>,
     addrs: Vec<Ipv4Addr>,
     port: u16,
@@ -189,10 +193,15 @@ async fn run(node: &Node, name: &str, command: &str, args: Args) -> Result<Value
             *SCREEN.lock().unwrap_or_else(PoisonError::into_inner) = None;
             Ok(Value::Null)
         }
+        "shareSound" => {
+            let sound = args.sound.then(|| node.share_sound(&args.fingerprint)).transpose()?;
+            *SOUND.lock().unwrap_or_else(PoisonError::into_inner) = sound;
+            Ok(Value::Null)
+        }
         // Again for a key picture. Without a size it stops.
         "extend" => {
             let size = (args.width > 0.0).then_some((args.width as u16, args.height as u16));
-            Ok(json!(node.send(&args.fingerprint, &Message::Extend(size)).await?))
+            Ok(json!(node.send(&args.fingerprint, &Message::Extend { size, sound: args.sound }).await?))
         }
         "wantText" => Ok(json!(node.send(&args.fingerprint, &Message::WantClipboard).await?)),
         // What to say about this device on mDNS, where the app does that.
@@ -203,6 +212,11 @@ async fn run(node: &Node, name: &str, command: &str, args: Args) -> Result<Value
             Ok(json!(node.found(&args.txt, SocketAddr::new((*ip).into(), args.port))))
         }
         "gone" => Ok(json!(node.gone(&args.fingerprint))),
+        // With what GitHub says about the latest release.
+        "update" => {
+            let ending = if cfg!(target_os = "ios") { "" } else { ".apk" };
+            Ok(json!(mdesk_core::newer(&args.text, mdesk_core::version(), ending)?))
+        }
         "cancel" => Ok(json!(node.cancel_transfer(args.id))),
         _ => Err(format!("unknown command {command}").into()),
     }
@@ -233,12 +247,14 @@ fn event_json(event: Event) -> Option<Value> {
         Event::Message { from, message: Message::Answer { key, text } } => {
             json!({ "type": "answer", "fingerprint": from, "key": key, "text": text })
         }
-        Event::Message { from, message: Message::Mirror(on) } => json!({ "type": "mirror", "fingerprint": from, "on": on }),
+        Event::Message { from, message: Message::Mirror { on, sound } } => {
+            json!({ "type": "mirror", "fingerprint": from, "on": on, "sound": sound })
+        }
         Event::Message { from, message: Message::Touch(touch) } => {
             json!({ "type": "touch", "fingerprint": from, "touch": touch })
         }
         // shortcut: copied pictures are not passed on; hand them out with a FileProvider when someone asks.
-        Event::Message { .. } | Event::Picture { .. } => return None,
+        Event::Message { .. } | Event::Picture { .. } | Event::Sound { .. } => return None,
         Event::TransferProgress { id, peer, name, incoming, done, total } => json!({
             "type": "progress", "id": id, "fingerprint": peer, "name": name, "incoming": incoming, "done": done, "total": total,
         }),

@@ -81,6 +81,7 @@ pub(crate) enum OneWay<P> {
     /// A turn of mouse and keyboard, and where the pointer starts.
     Input(P),
     Screen,
+    Sound,
 }
 
 /// About a quarter of a second. More waiting only makes the picture older.
@@ -113,29 +114,64 @@ impl ScreenSender {
     }
 }
 
+/// What we play, on its way to one device: 48,000 times a second left and right, as 16 bit, low byte first.
+/// Dropping it ends the stream.
+pub struct SoundSender(Sender<Vec<u8>>);
+
+impl SoundSender {
+    /// Never blocks. Leaves out silence, and what the link is too slow for.
+    pub fn send(&self, sound: Vec<u8>) -> Result<()> {
+        if sound.iter().all(|b| *b == 0) {
+            return if self.0.is_closed() { Err(Error::NotConnected) } else { Ok(()) };
+        }
+        match self.0.try_send(sound) {
+            Err(TrySendError::Closed(_)) => Err(Error::NotConnected),
+            _ => Ok(()),
+        }
+    }
+}
+
 impl Node {
     /// Starts sending a screen of ours to a connected device.
     pub fn share_screen(&self, fingerprint: &str) -> Result<ScreenSender> {
+        // After clicks and messages, before files.
+        let pictures = self.one_way(fingerprint, OneWay::Screen, 0)?;
+        Ok(ScreenSender { pictures, broken: AtomicBool::new(false) })
+    }
+
+    /// Starts sending what we play to a connected device.
+    pub fn share_sound(&self, fingerprint: &str) -> Result<SoundSender> {
+        // Before pictures: a late one is seen less than a gap is heard.
+        Ok(SoundSender(self.one_way(fingerprint, OneWay::Sound, 1)?))
+    }
+
+    fn one_way<T: Serialize + Send + Sync + 'static>(&self, fingerprint: &str, what: OneWay<()>, priority: i32) -> Result<Sender<T>> {
         let conn = self.conn(fingerprint).ok_or(Error::NotConnected)?;
-        let (pictures, mut queue): (_, Receiver<Picture>) = channel(WAITING);
+        let (parts, mut queue): (_, Receiver<T>) = channel(WAITING);
         self.runtime().spawn(async move {
             let mut stream = conn.open_uni().await?;
-            // After clicks and messages, before files.
-            stream.set_priority(0)?;
-            proto::write(&mut stream, &OneWay::<()>::Screen).await?;
+            stream.set_priority(priority)?;
+            proto::write(&mut stream, &what).await?;
             loop {
-                let picture = tokio::select! {
+                let part = tokio::select! {
                     // The other side closed it.
                     _ = stream.stopped() => return Ok(()),
-                    picture = queue.recv() => picture,
+                    part = queue.recv() => part,
                 };
-                let Some(picture) = picture else { break };
-                proto::write(&mut stream, &picture).await?;
+                let Some(part) = part else { break };
+                proto::write(&mut stream, &part).await?;
             }
             let _ = stream.finish();
             Ok::<_, Error>(())
         });
-        Ok(ScreenSender { pictures, broken: AtomicBool::new(false) })
+        Ok(parts)
+    }
+
+    /// Passes on what a device plays until it ends.
+    pub(crate) async fn receive_sound(self, from: Arc<str>, mut stream: RecvStream) {
+        while let Ok(sound) = proto::read_max::<Vec<u8>>(&mut stream, 64 << 10).await {
+            self.emit(Event::Sound { from: from.to_string(), sound });
+        }
     }
 
     /// Passes on a device's screen until it ends.
@@ -173,6 +209,12 @@ mod tests {
         drop(screen);
         next(&mut b_rx, |e| matches!(e, Event::Picture { picture: None, .. })).await;
 
+        let sound = a.share_sound(b.fingerprint()).unwrap();
+        sound.send(vec![0; 1920]).unwrap(); // nobody hears silence
+        sound.send(vec![1, 2, 3, 4]).unwrap();
+        let e = next(&mut b_rx, |e| matches!(e, Event::Sound { .. })).await;
+        assert!(matches!(e, Event::Sound { sound, .. } if sound == [1, 2, 3, 4]));
+
         // The mouse and keyboard use the same kind of stream.
         let inputs = b.inputs();
         drop(a.control(b.fingerprint(), 3.0, 4.0).unwrap());
@@ -204,7 +246,8 @@ mod tests {
         for message in [
             Message::Notice(notice),
             Message::Acts(vec![Act::Move(1.0, -2.5), Act::Combo(vec![29], 'c'), Act::At(0.5, 1.0)]),
-            Message::Extend(Some((2360, 1640))),
+            Message::Extend { size: Some((2360, 1640)), sound: true },
+            Message::Mirror { on: true, sound: false },
             Message::NoScreen("Not allowed".into()),
             Message::Touch(Touch::Stroke(vec![(0.5, 0.5), (0.5, 0.1)], 200)),
             Message::Touch(Touch::Dim(true)),

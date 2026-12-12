@@ -12,7 +12,13 @@
     <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- What other apps play, when the computer is to play it. Android has no permission for only that. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Newer versions of mDesk. The user has to allow that in the settings first. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- Only to scan the code on the computer. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
@@ -64,7 +70,7 @@
         <service
             android:name=".ScreenService"
             android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
+            android:foregroundServiceType="mediaProjection|microphone" />
         <!-- The system asks the user before it starts these two, in its settings. -->
         <service
             android:name=".NoticeService"
@@ -87,6 +93,9 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/touch" />
         </service>
+        <receiver
+            android:name=".UpdateReceiver"
+            android:exported="false" />
         <receiver
             android:name=".BootReceiver"
             android:exported="false">

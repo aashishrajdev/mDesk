@@ -59,6 +59,8 @@ pub enum Event {
     TransferProgress { id: u64, peer: String, name: String, incoming: bool, done: u64, total: u64 },
     /// Another device's screen, frame by frame. None ends it.
     Picture { from: String, picture: Option<Picture> },
+    /// What another device plays, to be heard here: see `SoundSender`.
+    Sound { from: String, sound: Vec<u8> },
     /// A file transfer ended. `Ok` holds the file's path: where it was saved, when incoming.
     TransferEnded { id: u64, result: Result<PathBuf, String> },
 }

@@ -1,5 +1,6 @@
 package dev.mdesk
 
+import android.Manifest.permission.RECORD_AUDIO
 import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
@@ -13,6 +14,7 @@ import android.content.res.Configuration
 import android.graphics.Point
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.media.AudioManager
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
@@ -29,13 +31,22 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.launch
 
-/** Shows the system's question whether the screen may be shared. Android wants that every time. */
+/** Shows the system's question whether the screen may be shared. Android wants that every time. Once, it also asks
+    for what other apps play. */
 class ScreenActivity : ComponentActivity() {
+    private val askSound = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (!allowed) Desk.say("To hear this phone on the computer, allow mDesk the microphone in Android's settings. It only listens to other apps.")
+        val sharing = ScreenService.instance ?: return@registerForActivityResult askScreen()
+        if (allowed) sharing.sound(true)
+        finish()
+    }
+
     private val ask = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { answer ->
         val data = answer.data
         if (answer.resultCode == Activity.RESULT_OK && data != null) {
             startForegroundService(
-                Intent(this, ScreenService::class.java).putExtra("data", data).putExtra("to", intent.getStringExtra("to")),
+                Intent(this, ScreenService::class.java).putExtra("data", data).putExtra("to", intent.getStringExtra("to"))
+                    .putExtra("sound", intent.getBooleanExtra("sound", false)),
             )
         }
         finish()
@@ -44,6 +55,10 @@ class ScreenActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState != null) return
+        if (intent.getBooleanExtra("sound", false) && !Listener.allowed(this)) askSound.launch(RECORD_AUDIO) else askScreen()
+    }
+
+    private fun askScreen() {
         val manager = getSystemService(MediaProjectionManager::class.java)
         ask.launch(
             if (Build.VERSION.SDK_INT < 34) manager.createScreenCaptureIntent()
@@ -59,6 +74,8 @@ class ScreenService : Service() {
     private var projection: MediaProjection? = null
     private var display: VirtualDisplay? = null
     private var codec: MediaCodec? = null
+    private var listener: Listener? = null
+    private var to = ""
     private var size = Point()
 
     /** Once the screen goes off, Android locks the phone and stops the sharing. */
@@ -72,7 +89,7 @@ class ScreenService : Service() {
         val data = intent?.getParcelableExtra<Intent>("data")
         val to = intent?.getStringExtra("to")
         // First of all: Android stops an app that takes too long to say that it is in the foreground.
-        startForeground(2, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        front()
         if (data == null || to == null) {
             stopSelf()
             return START_NOT_STICKY
@@ -87,18 +104,52 @@ class ScreenService : Service() {
             }
         }, handler)
         instance = this
+        this.to = to
+        val sound = intent.getBooleanExtra("sound", false)
         Desk.scope.launch {
             try {
                 Core.ask("shareScreen", "fingerprint" to to)
                 Desk.showing(to)
                 awake.acquire()
                 handler.post(::start)
+                sound(sound)
             } catch (e: RuntimeException) {
                 Desk.say("The screen was not shared: ${e.message}")
                 stopSelf()
             }
         }
         return START_NOT_STICKY
+    }
+
+    private fun front() {
+        val screen = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        if (Build.VERSION.SDK_INT >= 30 && Listener.allowed(this)) {
+            try {
+                return startForeground(2, notification(), screen or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            } catch (_: RuntimeException) {
+                // Only while the app is in front.
+            }
+        }
+        startForeground(2, notification(), screen)
+    }
+
+    /** Whether the computer plays what this phone plays. */
+    fun sound(on: Boolean) {
+        Desk.scope.launch {
+            val ready = runCatching { Core.ask("shareSound", "fingerprint" to to, "sound" to on) }.isSuccess
+            if (on) front()
+            handler.post {
+                val projection = projection?.takeIf { on && ready && Listener.allowed(this@ScreenService) }
+                if (projection != null && listener != null) return@post
+                listener?.stop()
+                listener = try {
+                    projection?.let { Listener(it, getSystemService(AudioManager::class.java)) }
+                } catch (e: RuntimeException) {
+                    Desk.say("This phone's sound can't be shared: ${e.message}")
+                    null
+                }
+            }
+        }
     }
 
     private fun notification(): Notification {
@@ -205,6 +256,8 @@ class ScreenService : Service() {
     }
 
     private fun release() {
+        listener?.stop()
+        listener = null
         display?.release()
         codec?.release()
         val old = projection
@@ -219,7 +272,7 @@ class ScreenService : Service() {
         awake.release()
         TouchService.instance?.dim(false)
         Desk.showing(null)
-        Desk.scope.launch { val _ = runCatching { Core.ask("stopScreen") } }
+        Desk.scope.launch { val _ = runCatching { Core.ask("stopScreen"); Core.ask("shareSound") } }
         handler.post {
             release()
             worker.quitSafely()
@@ -238,8 +291,9 @@ class ScreenService : Service() {
         }
 
         /** Asks here when the app is open. Otherwise Android only allows a notification. */
-        fun ask(context: Context, to: Device) {
-            val intent = Intent(context, ScreenActivity::class.java).putExtra("to", to.fingerprint).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        fun ask(context: Context, to: Device, sound: Boolean = false) {
+            val intent = Intent(context, ScreenActivity::class.java).putExtra("to", to.fingerprint).putExtra("sound", sound)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val touch = TouchService.instance
             if (Desk.visible || touch != null) return (touch ?: context).startActivity(intent)
             val manager = context.getSystemService(NotificationManager::class.java)

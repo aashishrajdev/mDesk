@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct MDeskApp: App {
+    @UIApplicationDelegateAdaptor private var turning: Turning
     @Environment(\.scenePhase) private var phase
 
     init() {

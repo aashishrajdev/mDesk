@@ -1,5 +1,6 @@
 package dev.mdesk
 
+import android.content.Context
 import android.content.pm.ActivityInfo
 import android.media.MediaCodec
 import android.media.MediaFormat
@@ -51,6 +52,7 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -79,16 +81,22 @@ fun Extra(device: Device, state: State) {
     var space by remember { mutableStateOf(IntSize.Zero) } // in pixels
     var options by remember { mutableStateOf(false) }
     var typing by remember { mutableStateOf(false) }
+    val settings = LocalContext.current.getSharedPreferences("extra", Context.MODE_PRIVATE)
+    var sound by remember { mutableStateOf(settings.getBoolean("sound", false)) }
     val close = { Desk.extending(null) }
     BackHandler { if (typing) typing = false else close() }
     Alone(device)
+    DisposableEffect(sound) {
+        Speaker.use(sound)
+        onDispose { Speaker.use(false) }
+    }
     // Again when this phone turns, or the link comes back. And until there is a picture.
     val owner = LocalLifecycleOwner.current
-    LaunchedEffect(space, linked, state.refused == null) {
+    LaunchedEffect(space, linked, state.refused == null, sound) {
         if (space == IntSize.Zero || !linked || state.refused != null) return@LaunchedEffect
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                Desk.extend(device, space)
+                Desk.extend(device, space, sound)
                 do delay(1500) while (Desk.state.value.picture != null)
             }
         }
@@ -119,6 +127,11 @@ fun Extra(device: Device, state: State) {
         Column(Modifier.align(Alignment.BottomEnd).imePadding().padding(8.dp), Arrangement.spacedBy(8.dp), Alignment.End) {
             if (options) {
                 Button("Keyboard") { typing = true; options = false }
+                Button(if (sound) "Play sound on ${device.name}" else "Play sound here") {
+                    sound = !sound
+                    settings.edit().putBoolean("sound", sound).apply()
+                    options = false
+                }
                 Button("Stop being a screen", onClick = close)
             }
             if (typing) {
