@@ -26,6 +26,8 @@
   let updating = $state(false);
   let pairTo = $state("");
   let unpairing = $state(false);
+  let naming = $state<string>(); // the name being typed, while this device gets a new one
+  let answering = $state({ key: "", text: "" }); // the notification with an open answer field
   let panelError = $state(""); // why the last action in the side panel failed
   let dropOn = $state<string>(); // fingerprint of the peer that files are dragged over
   let visible = $state(document.visibilityState === "visible");
@@ -47,6 +49,17 @@
     (e) => (offline = String(e)),
   );
 
+  async function rename(e: SubmitEvent) {
+    e.preventDefault();
+    panelError = "";
+    try {
+      me!.name = await invoke<string>("rename_device", { name: naming });
+      naming = undefined;
+    } catch (e) {
+      panelError = String(e);
+    }
+  }
+
   async function refresh() {
     type Devices = { peers: Peer[]; nearby: Nearby[]; transfers: Transfer[]; inputError: string | null; canType: boolean };
     ({ peers, nearby, transfers, inputError, canType } = await invoke<Devices>("devices"));
@@ -67,7 +80,9 @@
       if (e.type === "versionMismatch") mismatch[fp] = e.theirs ?? 0;
       if (e.type === "connected") delete mismatch[fp];
       if (e.type === "paired") open(fp);
+      if (e.type === "answer") answer();
     });
+    answer(); // clicked while this window was closed
     return () => void off.then((stop) => stop());
   });
 
@@ -85,6 +100,14 @@
     });
     return () => void off.then((stop) => stop());
   });
+
+  /** Opens the notification that was clicked, ready to be answered. */
+  async function answer() {
+    const asked = await invoke<[string, string, string] | null>("asked_answer");
+    if (!asked) return;
+    open(asked[0]);
+    answering = { key: asked[1], text: asked[2] };
+  }
 
   function open(fp?: string) {
     pairing = false;
@@ -232,6 +255,21 @@
           <div class="label">02 / {sel === me ? "This device" : "Paired"}</div>
           <h2 id="panel-title">{sel.name}</h2>
         </div>
+        {#if sel === me}
+          {#if naming === undefined}
+            <Button onclick={() => (naming = me!.name)}>Edit name</Button>
+          {:else}
+            <form class="name" onsubmit={rename}>
+              <label for="name">Name of this device</label>
+              <input id="name" maxlength="40" autocomplete="off" bind:value={naming} {@attach (field) => field.select()} />
+              <div>
+                <Button variant="primary" type="submit" disabled={!naming.trim()}>Save</Button>
+                <Button variant="quiet" type="button" onclick={() => ((naming = undefined), (panelError = ""))}>Cancel</Button>
+              </div>
+              {#if panelError}<p class="error" role="alert">{panelError}</p>{/if}
+            </form>
+          {/if}
+        {/if}
         <dl class="stats">
           <div><dt class="label">Kind</dt><dd class="mono">{KIND[sel.kind]}</dd></div>
           {#if "rtt" in sel && !sel.web}
@@ -321,12 +359,12 @@
           {/if}
         {/if}
         {#if "notices" in sel && sel.kind === "android" && !sel.web}
-          <Notices fingerprint={selected!} name={sel.name} />
+          <Notices fingerprint={selected!} name={sel.name} bind:answering />
         {/if}
         {#if sel !== me}
           {#if panelError}<p class="error" role="alert">{panelError}</p>{/if}
           <span class="push"></span>
-          <Button variant="quiet" disabled={unpairing} onclick={() => unpair(sel.fingerprint)}>
+          <Button variant="danger" disabled={unpairing} onclick={() => unpair(sel.fingerprint)}>
             {unpairing ? "Unpairing…" : `Unpair ${sel.name}`}
           </Button>
         {/if}
@@ -460,6 +498,22 @@
   .stats dd {
     margin: 4px 0 0;
     font-size: 20px;
+  }
+  .name,
+  .name div {
+    display: grid;
+    gap: var(--space-2);
+  }
+  .name div {
+    grid-template-columns: 1fr auto;
+  }
+  .name input {
+    min-width: 0;
+    min-height: var(--target);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--bg);
+    padding: 0 var(--space-3);
   }
   .setting {
     display: flex;

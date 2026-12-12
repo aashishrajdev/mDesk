@@ -13,7 +13,7 @@ use crate::{
 };
 
 /// Bump on any incompatible wire change. Peers on another version get `Error::VersionMismatch`.
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 
 /// Caps what a peer can make us allocate for one frame.
 const MAX_FRAME: usize = 16 << 20;
@@ -106,11 +106,14 @@ pub enum Message {
     Touch(Touch),
     /// iPhone or iPad to computer: send what you copied last. It heard nothing while it was closed.
     WantClipboard,
-    /// Phone or tablet to computer: use me as an extra screen, this many pixels wide and high. The same
-    /// again asks for a key picture. None stops it. With `sound`, what the computer plays is heard on it instead.
-    Extend { size: Option<(u16, u16)>, sound: bool },
+    /// Phone or tablet to computer: use me as an extra screen, this many pixels wide and high, with up to `rate`
+    /// pictures a second. The same again asks for a key picture. None stops it. With `sound`, what the computer plays
+    /// is heard on it instead.
+    Extend { size: Option<(u16, u16)>, rate: u8, sound: bool },
     /// Computer to phone or tablet: why it has no screen for it.
     NoScreen(String),
+    /// What the sender is called: after every Hello, and when its user changes it.
+    Name(String),
 }
 
 pub(crate) async fn write<T: Serialize>(send: &mut SendStream, msg: &T) -> Result<()> {

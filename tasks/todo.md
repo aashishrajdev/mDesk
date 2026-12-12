@@ -640,6 +640,39 @@ downloads the right installer, checks its address and SHA-256, and installs it.
 **Files:** `crates/core/src/update.rs`, `apps/desktop/src-tauri/src/update.rs`, `apps/android/`, `apps/ios/mDesk/Update.swift`
 **Scope:** M
 
+### Task 54: 128 ticks a second or more, and as little delay as Wi-Fi allows
+**Description:** The pointer and fingers go out steadily while they are in use, and the link stays awake for 3 s after.
+Extra screens run at the device's own rate.
+
+**Acceptance criteria:**
+- [x] At least 128 ticks a second in use, at most 256 *(measured on one Mac: 128 to 129, and for a mouse with 1,000 moves
+      a second one every 3.9 ms, 3.0 to 5.0)*
+- [x] An idle link is silent *(test)*
+- [x] The Mac draws and encodes more than 60 pictures a second for a 120 Hz device *(97 to 102, at most 11.7 ms apart)*
+- [ ] Less than 10 ms there and back on 5 GHz Wi-Fi, measured on real devices, before and after
+- [ ] A USB cable as a second way
+
+**Verification:** tests in `crates/core/src/{input,session}.rs`; a measured delay on real devices.
+**Dependencies:** 10, 32
+**Files:** `crates/core/src/{input,session}.rs`, `crates/phone/src/lib.rs`, `apps/android/`, `apps/desktop/src-tauri/src/extra/mac.m`
+**Scope:** M
+
+### Task 55: Notifications with the app's logo, answered where they pop up
+**Description:** A phone's notification becomes one of the computer's own. A newer one from the same chat replaces it, and
+it goes away when it was read on the phone.
+
+**Acceptance criteria:**
+- [ ] macOS: logo, Reply field, and a click opens mDesk at that notification *(accepted by macOS 27 in a trial app; not
+      yet seen in mDesk itself)*
+- [ ] Windows: the same *(builds, and Windows reads the layout; not yet seen)*
+- [ ] Linux: logo, and Reply opens mDesk with the field ready *(builds; not yet seen)*
+- [ ] No pop-ups for progress bars, or for what makes no sound on the phone
+
+**Verification:** by eye on each system.
+**Dependencies:** 18, 19
+**Files:** `apps/desktop/src-tauri/src/notes/`, `apps/android/app/src/main/java/dev/mdesk/NoticeService.kt`
+**Scope:** M
+
 ### Task 51: An iPhone's or iPad's notifications on the computer
 **Description:** iOS gives its notifications to paired Bluetooth accessories (ANCS), not to apps. The computer acts as
 one. Find out first whether Windows and macOS let an app do this.

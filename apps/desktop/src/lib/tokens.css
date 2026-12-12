@@ -9,6 +9,7 @@
   --muted: #9ba1a9;
   --accent: #ff5a1f;
   --on-accent: #140803;
+  --danger: #ff6b7d;
   --ok: #8fe36b;
   --dot: #23272d;
 
@@ -44,6 +45,7 @@
     --muted: #5c6068;
     --accent: #c73a0c;
     --on-accent: #ffffff;
+    --danger: #b3173a;
     --ok: #1f7a1f;
     --dot: #cfcdc6;
     color-scheme: light;

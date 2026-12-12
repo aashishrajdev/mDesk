@@ -315,7 +315,7 @@ private fun Overview(device: Device, state: State, blocked: Boolean, pair: () ->
 
     var unpairing by remember(device.fingerprint) { mutableStateOf(false) }
     Button("Pair another computer", Modifier.fillMaxWidth(), onClick = pair)
-    Button(if (unpairing) "Tap again to unpair" else "Unpair ${device.name}", Modifier.fillMaxWidth(), quiet = true) {
+    Button(if (unpairing) "Tap again to unpair" else "Unpair ${device.name}", Modifier.fillMaxWidth(), danger = true) {
         if (unpairing) Desk.scope.launch { runCatching { Desk.unpair(device) }.onFailure { Desk.say(it.message) } } else unpairing = true
     }
 }

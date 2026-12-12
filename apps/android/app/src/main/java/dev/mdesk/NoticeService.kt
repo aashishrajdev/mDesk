@@ -15,6 +15,8 @@ import java.io.ByteArrayOutputStream
 import org.json.JSONArray
 import org.json.JSONObject
 
+private const val LOGO = 96 // pixels
+
 /** Hears the notifications of this phone, once the user allowed that in the settings. */
 class NoticeService : NotificationListenerService() {
     /** What each one said last: apps post the same one again and again. */
@@ -34,8 +36,11 @@ class NoticeService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val (title, text) = words(sbn) ?: return
-        if (said.put(sbn.key, "$title\n$text") == "$title\n$text") return
-        Desk.notice(json(sbn, title, text, fresh = true))
+        val before = said.put(sbn.key, "$title\n$text")
+        if (before == "$title\n$text") return
+        // What makes no sound here doesn't pop up there either. It's still in the list.
+        val again = before != null && sbn.notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0
+        Desk.notice(json(sbn, title, text, fresh = !again && importance(sbn) >= NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
@@ -51,12 +56,17 @@ class NoticeService : NotificationListenerService() {
         }
     }
 
-    /** Title and text, or null for what is no news: music, downloads, groups and our own. */
+    private fun importance(sbn: StatusBarNotification): Int {
+        val ranking = Ranking()
+        return if (currentRanking?.getRanking(sbn.key, ranking) == true) ranking.importance else NotificationManager.IMPORTANCE_DEFAULT
+    }
+
+    /** Title and text, or null for what is no news: music, anything with a progress bar, groups and our own. */
     private fun words(sbn: StatusBarNotification): Pair<String, String>? {
         val n = sbn.notification
         if (sbn.packageName == packageName || sbn.isOngoing || n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return null
-        val ranking = Ranking()
-        if (currentRanking?.getRanking(sbn.key, ranking) == true && ranking.importance <= NotificationManager.IMPORTANCE_MIN) return null
+        if (n.extras.getInt(Notification.EXTRA_PROGRESS_MAX) > 0 || n.extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE)) return null
+        if (n.category == Notification.CATEGORY_PROGRESS || importance(sbn) <= NotificationManager.IMPORTANCE_MIN) return null
         fun extra(key: String) = n.extras.getCharSequence(key)?.toString()?.trim().orEmpty().take(1000)
         val text = extra(Notification.EXTRA_BIG_TEXT).ifEmpty { extra(Notification.EXTRA_TEXT) }
         return (extra(Notification.EXTRA_TITLE) to text).takeUnless { it.first.isEmpty() && it.second.isEmpty() }
@@ -76,8 +86,8 @@ class NoticeService : NotificationListenerService() {
 
     private fun icon(app: String): JSONArray {
         val drawable = runCatching { packageManager.getApplicationIcon(app) }.getOrNull() ?: return JSONArray()
-        val bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
-        drawable.setBounds(0, 0, 48, 48)
+        val bitmap = Bitmap.createBitmap(LOGO, LOGO, Bitmap.Config.ARGB_8888)
+        drawable.setBounds(0, 0, LOGO, LOGO)
         drawable.draw(Canvas(bitmap))
         val png = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         return JSONArray(png.map { it.toInt() and 255 })

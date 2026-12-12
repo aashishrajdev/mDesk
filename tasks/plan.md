@@ -147,6 +147,7 @@ passed yet.
 ### Phase 4: Phone notifications, texts and calls
 - [x] Task 18: Phone notifications appear on the computer
 - [x] Task 19: Reply to notifications from the computer
+- [ ] Task 55: Notifications with the app's logo, answered where they pop up (built, not yet seen on each system)
 - [ ] Task 20: Read and send texts from the computer
 - [ ] Task 21: Calls: alert, answer, decline and dial from the computer
 
@@ -194,6 +195,7 @@ passed yet.
 - [ ] Task 27: First-run setup: permissions walkthrough, autostart and tray menu
 - [ ] Task 28: Release installers for every desktop, plus the Android APK
 - [ ] Task 29: Measure mDesk against its targets
+- [ ] Task 54: 128 ticks a second or more, and as little delay as Wi-Fi allows (built; USB and measuring are left)
 - [ ] Task 53: Updates from inside the app (built, waiting for the first full release)
 
 ### Checkpoint: Done. Every target in the table is met or explained.

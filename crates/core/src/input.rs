@@ -12,6 +12,7 @@ use std::{
         atomic::{AtomicU64, Ordering::Relaxed},
         mpsc,
     },
+    thread,
     time::{Duration, Instant},
 };
 
@@ -124,11 +125,47 @@ const MAX_FRAME: usize = 256;
 /// With no sign of life for this long, control comes back rather than leaving the user stuck.
 const STALLED: Duration = Duration::from_secs(1);
 
+/// A device in use says something at least this often: 128 times a second.
+const TICK: Duration = Duration::from_nanos(1_000_000_000 / 128);
+/// And at most this often: 256 times a second. A fast mouse moves more, and would only fill the air.
+pub const SOONEST: Duration = Duration::from_nanos(1_000_000_000 / 256);
+/// For this long after a move its place is repeated. One that got lost doesn't matter then, and Wi-Fi
+/// doesn't doze off between two moves, which would hold up the next one by up to a tenth of a second.
+const AWAKE: u32 = 3 * 128; // ticks
+
+/// Sends the newest place, at least on every tick, until `places` ends. The first one after a break goes at
+/// once. A thread of its own, because timers of the async runtime are too coarse: 1 ms, or 16 ms on Windows.
+pub(crate) fn tick<P>(places: &mpsc::Receiver<P>, mut send: impl FnMut(&P)) {
+    let Ok(mut newest) = places.recv() else { return };
+    let (mut last, mut quiet) = (Instant::now(), 0);
+    loop {
+        send(&newest);
+        if quiet == 0 {
+            thread::sleep(last + SOONEST - Instant::now());
+        }
+        let wait = if quiet < AWAKE { last + TICK - Instant::now() } else { Duration::MAX };
+        let step = match places.recv_timeout(wait) {
+            Ok(place) => {
+                (newest, quiet) = (places.try_iter().last().unwrap_or(place), 0);
+                SOONEST
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                quiet += 1;
+                TICK
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+        };
+        // From when it was due, so that a timer that is always a little late doesn't slow this down.
+        last = (last + step).max(Instant::now() - SOONEST);
+    }
+}
+
 /// Our mouse and keyboard work a peer until this is dropped.
 pub struct Control {
     conn: Connection,
     seq: Arc<AtomicU64>,
     pointer: Pointer,
+    moves: mpsc::Sender<Pointer>,
     frames: UnboundedSender<Frame>,
     /// How many acknowledgements had arrived, and since when no new one has.
     acks: u64,
@@ -139,11 +176,7 @@ impl Remote for Control {
     fn send(&mut self, event: InputEvent) -> bool {
         if let InputEvent::MouseMove { x, y, .. } = event {
             self.pointer = Pointer { seq: self.seq.fetch_add(1, Relaxed) + 1, x, y };
-            // shortcut: if the very last move gets lost, the pointer is a little off until the next
-            // move, click or key; resend it after a pause if that ever shows.
-            if let Ok(bytes) = postcard::to_stdvec(&self.pointer) {
-                let _ = self.conn.send_datagram(bytes.into());
-            }
+            let _ = self.moves.send(self.pointer);
         } else {
             let _ = self.frames.send(Frame { pointer: self.pointer, event });
         }
@@ -181,8 +214,17 @@ impl Node {
         let pointer = Pointer { seq: seq.fetch_add(1, Relaxed) + 1, x, y };
         let (frames, queue) = unbounded_channel();
         self.runtime().spawn(write(conn.clone(), pointer, queue));
+        let (moves, places) = mpsc::channel();
+        let to = conn.clone();
+        thread::spawn(move || {
+            tick(&places, |place| {
+                if let Ok(bytes) = postcard::to_stdvec(place) {
+                    let _ = to.send_datagram(bytes.into());
+                }
+            });
+        });
         let acks = conn.stats().frame_rx.acks;
-        Ok(Control { conn, seq, pointer, frames, acks, waiting: None })
+        Ok(Control { conn, seq, pointer, moves, frames, acks, waiting: None })
     }
 
     /// The input of devices that control this one. Until this is called, none can.
@@ -303,6 +345,31 @@ mod tests {
         held.update(left(true));
         assert_eq!(held.release_all(), vec![key(false), left(false)]);
         assert!(held.release_all().is_empty());
+    }
+
+    #[test]
+    fn places_go_out_steadily_and_the_last_one_again() {
+        let (moves, places) = mpsc::channel();
+        let mouse = thread::spawn(move || {
+            for i in 0..500 {
+                moves.send(i).unwrap();
+                thread::sleep(Duration::from_millis(1));
+            }
+            thread::sleep(TICK * 8);
+        });
+        let (began, mut sent) = (Instant::now(), Vec::new());
+        tick(&places, |i| sent.push((began.elapsed(), *i)));
+        mouse.join().unwrap();
+
+        assert_eq!(sent[0].1, 0, "the first one doesn't wait");
+        assert!(sent.windows(2).all(|w| w[0].1 <= w[1].1));
+        assert!(sent.iter().filter(|s| s.1 == 499).count() >= 2);
+        let moving = sent.iter().filter(|s| s.1 < 499).map(|s| s.0).collect::<Vec<_>>();
+        let (time, ticks) = (*moving.last().unwrap(), moving.len() as u32);
+        assert!(ticks <= time.div_duration_f64(SOONEST) as u32 + 2, "{ticks} in {time:?}");
+        let mut gaps: Vec<_> = moving.windows(2).map(|w| w[1] - w[0]).collect();
+        gaps.sort();
+        eprintln!("{ticks} in {time:?}, gaps {:?} to {:?}, median {:?}", gaps[0], gaps[gaps.len() - 1], gaps[gaps.len() / 2]);
     }
 
     #[tokio::test(flavor = "multi_thread")]

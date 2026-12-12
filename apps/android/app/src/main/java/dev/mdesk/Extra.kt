@@ -1,13 +1,16 @@
 package dev.mdesk
 
+import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.media.MediaCodec
 import android.media.MediaFormat
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -165,6 +168,11 @@ private fun Alone(device: Device) {
         bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         bars.hide(WindowInsetsCompat.Type.systemBars())
         activity.window.decorView.keepScreenOn = true
+        val saving = Desk.saving()
+        quick(activity, !saving)
+        // Otherwise Wi-Fi dozes between two pictures, and the next one waits for it.
+        val wifi = activity.getSystemService(WifiManager::class.java).createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "mDesk")
+        if (!saving) wifi.acquire()
         activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
         // Nobody sees it any more, so the computer gets its windows back.
         val left = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) Desk.stopExtra(device) }
@@ -174,8 +182,21 @@ private fun Alone(device: Device) {
             Desk.stopExtra(device)
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             activity.window.decorView.keepScreenOn = false
+            quick(activity, false)
+            if (!saving) wifi.release()
             bars.show(WindowInsetsCompat.Type.systemBars())
         }
+    }
+}
+
+/** The screen draws as often as it can, and fingers are heard as they move instead of once per drawing. */
+private fun quick(activity: Activity, on: Boolean) {
+    val display = activity.window.decorView.display ?: return
+    val now = display.mode
+    val best = display.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }.maxBy { it.refreshRate }
+    activity.window.attributes = activity.window.attributes.apply { preferredDisplayModeId = if (on) best.modeId else 0 }
+    if (Build.VERSION.SDK_INT >= 30) {
+        activity.window.decorView.requestUnbufferedDispatch(if (on) InputDevice.SOURCE_TOUCHSCREEN else InputDevice.SOURCE_CLASS_NONE)
     }
 }
 

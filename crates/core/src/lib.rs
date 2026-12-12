@@ -18,7 +18,7 @@ pub use desk::{Desk, Neighbour, Remote, Screen, Side, Verdict};
 pub use discovery::NearbyDevice;
 pub use files::{NewFile, Transfer};
 pub use identity::web_tls;
-pub use input::{Button, Control, Held, Input, InputEvent};
+pub use input::{Button, Control, Held, Input, InputEvent, SOONEST};
 pub use phone::{Act, Notice, Picture, ScreenSender, SoundSender, Touch};
 #[cfg(target_os = "ios")]
 pub use proto::IPAD;
@@ -47,6 +47,8 @@ pub enum Error {
     NotConnected,
     #[error("clipboard items over 32 MB are not sent")]
     TooLarge,
+    #[error("type a name first")]
+    NoName,
     #[error("cancelled")]
     Cancelled,
     #[error("the transfer failed on the other device")]

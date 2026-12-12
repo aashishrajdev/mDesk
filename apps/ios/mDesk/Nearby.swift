@@ -19,6 +19,11 @@ final class Nearby: NSObject, @preconcurrency NetServiceBrowserDelegate, @precon
         browser.searchForServices(ofType: Self.type, inDomain: "local.")
     }
 
+    /// With a new name in it.
+    func say(_ txt: [String: String]) {
+        me?.setTXTRecord(NetService.data(fromTXTRecord: txt.mapValues { Data($0.utf8) }))
+    }
+
     func stop() {
         me?.stop()
         browser.stop()

@@ -20,10 +20,12 @@ Tokens live in `apps/desktop/src/lib/tokens.css`. The app follows the OS light o
 | muted | 7.5:1 | 5.7:1 |
 | accent | 6.3:1 | 4.7:1 |
 | ok | 12.4:1 | 4.9:1 |
+| danger | 7.1:1 | 6.1:1 |
 | on-accent on accent | 6.3:1 | 5.2:1 |
 
 ## Components (`apps/desktop/src/lib/ui/`)
-- `Button`: primary, outline, quiet
+- `Button`: primary, outline, quiet (a filled shape, so that it never looks like plain text), danger (red: it ends something, such as a
+  pairing)
 - `Segmented`: ON / OFF
 - `DeviceTile`: a device on the desk
 

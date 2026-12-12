@@ -246,7 +246,7 @@ mod tests {
         for message in [
             Message::Notice(notice),
             Message::Acts(vec![Act::Move(1.0, -2.5), Act::Combo(vec![29], 'c'), Act::At(0.5, 1.0)]),
-            Message::Extend { size: Some((2360, 1640)), sound: true },
+            Message::Extend { size: Some((2360, 1640)), rate: 120, sound: true },
             Message::Mirror { on: true, sound: false },
             Message::NoScreen("Not allowed".into()),
             Message::Touch(Touch::Stroke(vec![(0.5, 0.5), (0.5, 0.1)], 200)),

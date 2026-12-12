@@ -6,7 +6,7 @@
     variant = "outline",
     children,
     ...rest
-  }: { variant?: "primary" | "outline" | "quiet"; children: Snippet } & HTMLButtonAttributes = $props();
+  }: { variant?: "primary" | "outline" | "quiet" | "danger"; children: Snippet } & HTMLButtonAttributes = $props();
 </script>
 
 <button class={variant} {...rest}>{@render children()}</button>
@@ -34,8 +34,19 @@
   }
   .quiet {
     border-color: transparent;
-    color: var(--muted);
-    padding: 0;
+    background: var(--raise);
+    padding: 0 var(--space-3);
+  }
+  .quiet:hover {
+    border-color: var(--line);
+  }
+  .danger {
+    border-color: var(--danger);
+    color: var(--danger);
+    font-weight: 600;
+  }
+  .danger:hover {
+    background: color-mix(in srgb, var(--danger) 14%, transparent);
   }
   button:disabled {
     opacity: 0.5;

@@ -38,8 +38,6 @@ typedef void (*OnEnd)(void *to);
 /// What `SoundSender` in the core wants.
 typedef void (*OnSound)(void *to, const uint8_t *data, size_t size);
 
-static const double RATE = 60; // shortcut: an iPad Pro can show 120; raise it when someone asks.
-
 @interface Extra : NSObject <SCStreamOutput, SCStreamDelegate> {
   @public
     void *to;
@@ -241,7 +239,7 @@ static void sharpen(CGDirectDisplayID screen, size_t width, size_t height) {
     }
 }
 
-static NSString *begin(Extra *e, NSString *name, uint32_t serial, int32_t width, int32_t height) {
+static NSString *begin(Extra *e, NSString *name, uint32_t serial, int32_t width, int32_t height, int32_t rate) {
     Class Descriptor = NSClassFromString(@"CGVirtualDisplayDescriptor"), Settings = NSClassFromString(@"CGVirtualDisplaySettings");
     Class Mode = NSClassFromString(@"CGVirtualDisplayMode"), Display = NSClassFromString(@"CGVirtualDisplay");
     if (!Descriptor || !Settings || !Mode || !Display) return @"This version of macOS doesn't let mDesk add a screen.";
@@ -258,7 +256,7 @@ static NSString *begin(Extra *e, NSString *name, uint32_t serial, int32_t width,
     what.queue = e->queue;
     CGVirtualDisplaySettings *settings = [Settings new];
     settings.hiDPI = 1;
-    settings.modes = @[ [[Mode alloc] initWithWidth:width / 2 height:height / 2 refreshRate:RATE] ];
+    settings.modes = @[ [[Mode alloc] initWithWidth:width / 2 height:height / 2 refreshRate:rate] ];
     e->display = [[Display alloc] initWithDescriptor:what];
     if (!e->display || ![e->display applySettings:settings]) return @"macOS didn't add the screen.";
     sharpen(e->display.displayID, width, height);
@@ -269,7 +267,7 @@ static NSString *begin(Extra *e, NSString *name, uint32_t serial, int32_t width,
         (id)kVTCompressionPropertyKey_RealTime : @YES,
         (id)kVTCompressionPropertyKey_AllowFrameReordering : @NO,
         (id)kVTCompressionPropertyKey_ProfileLevel : (id)kVTProfileLevel_H264_High_AutoLevel,
-        (id)kVTCompressionPropertyKey_ExpectedFrameRate : @(RATE),
+        (id)kVTCompressionPropertyKey_ExpectedFrameRate : @(rate),
         // Only when asked for: the link loses nothing, and a key picture is large.
         (id)kVTCompressionPropertyKey_MaxKeyFrameInterval : @(INT32_MAX),
         // Small text stays readable while it moves. About 25 Mbit/s for an iPad, and next to nothing for a still screen.
@@ -287,7 +285,7 @@ static NSString *begin(Extra *e, NSString *name, uint32_t serial, int32_t width,
     SCStreamConfiguration *config = [SCStreamConfiguration new];
     config.width = width;
     config.height = height;
-    config.minimumFrameInterval = CMTimeMake(1, (int32_t)RATE);
+    config.minimumFrameInterval = kCMTimeZero; // with the screen's own rhythm: any other makes the pictures uneven
     config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
     config.colorMatrix = kCGDisplayStreamYCbCrMatrix_ITU_R_709_2;
     config.queueDepth = 5;
@@ -332,7 +330,8 @@ static void end(Extra *e) {
 
 /// Blocks for up to a few seconds. Null when it fails: `why` then says why, and goes to `free`.
 void *mdesk_extra_start(
-    const char *name, uint32_t serial, int32_t width, int32_t height, OnPicture picture, OnEnd ended, OnSound sound, void *to, char **why
+    const char *name, uint32_t serial, int32_t width, int32_t height, int32_t rate, OnPicture picture, OnEnd ended, OnSound sound,
+    void *to, char **why
 ) {
     @autoreleasepool {
         NSString *problem = @"An extra screen needs macOS 12.3 or newer.";
@@ -344,7 +343,7 @@ void *mdesk_extra_start(
                 e->ended = ended;
                 e->sound = sound;
                 e->queue = dispatch_queue_create("mdesk.extra", DISPATCH_QUEUE_SERIAL);
-                problem = begin(e, @(name), serial, width, height);
+                problem = begin(e, @(name), serial, width, height, rate);
                 if (!problem) return (void *)CFBridgingRetain(e);
                 end(e);
             } else {

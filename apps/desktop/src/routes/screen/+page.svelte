@@ -215,7 +215,12 @@
     justify-content: space-around;
     height: 52px;
     align-items: center;
+    gap: var(--space-1);
+    padding: 0 var(--space-1);
     border-top: 1px solid var(--line);
     background: var(--panel);
+  }
+  nav :global(button) {
+    padding: 0 var(--space-2);
   }
 </style>

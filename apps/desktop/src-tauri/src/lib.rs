@@ -2,6 +2,7 @@ mod clipboard;
 mod extra;
 mod input;
 mod net;
+mod notes;
 mod phones;
 mod saved;
 mod sharing;
@@ -21,6 +22,7 @@ fn core_version() -> &'static str {
 /// Shows the main window, creating it again if it was closed (closing destroys the webview to save RAM).
 fn open_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
         let _ = w.set_focus();
         return;
     }
@@ -34,7 +36,6 @@ fn open_window(app: &AppHandle) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_notification::init())
         .manage(transfers::Transfers::default())
         .manage(phones::Phones::default())
         .invoke_handler(tauri::generate_handler![
@@ -45,12 +46,14 @@ pub fn run() {
             input::input_test_start,
             input::input_test_stop,
             net::device_info,
+            net::rename_device,
             net::devices,
             net::open_pairing,
             net::close_pairing,
             net::pair,
             net::unpair,
             phones::answer_notice,
+            phones::asked_answer,
             phones::notices,
             phones::open_screen,
             phones::touch_screen,
@@ -63,6 +66,7 @@ pub fn run() {
             update::install_update
         ])
         .setup(|app| {
+            notes::start(app.handle());
             net::start(app.handle());
             clipboard::start(app.handle());
             let open = MenuItem::with_id(app, "open", "Open mDesk", true, None::<&str>)?;

@@ -12,6 +12,7 @@ extension Color {
     static let muted = Color(dark: 0x9BA1A9, light: 0x5C6068)
     static let signal = Color(dark: 0xFF5A1F, light: 0xC73A0C)
     static let onSignal = Color(dark: 0x140803, light: 0xFFFFFF)
+    static let danger = Color(dark: 0xFF6B7D, light: 0xB3173A)
     static let ok = Color(dark: 0x8FE36B, light: 0x1F7A1F)
     static let dot = Color(dark: 0x23272D, light: 0xCFCDC6)
 
@@ -69,20 +70,20 @@ struct Note: View {
 }
 
 struct Look: ButtonStyle {
-    enum Kind { case primary, plain, quiet }
+    enum Kind { case primary, plain, quiet, danger }
     var kind = Kind.plain
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
         let strong = kind == .primary && enabled
         configuration.label
-            .font(.body.weight(kind == .primary ? .semibold : .regular))
+            .font(.body.weight(kind == .primary || kind == .danger ? .semibold : .regular))
             .multilineTextAlignment(.center)
-            .foregroundStyle(strong ? Color.onSignal : kind == .quiet || !enabled ? .muted : .ink)
+            .foregroundStyle(strong ? Color.onSignal : !enabled ? .muted : kind == .danger ? .danger : .ink)
             .padding(.horizontal, 16).padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 48)
-            .background(strong ? Color.signal : kind == .quiet ? .clear : .panel, in: shape)
-            .overlay { if !strong, kind != .quiet { shape.strokeBorder(Color.line) } }
+            .background(strong ? Color.signal : kind == .quiet ? .raise : .panel, in: shape)
+            .overlay { if !strong, kind != .quiet { shape.strokeBorder(kind == .danger ? Color.danger : .line) } }
             .contentShape(shape)
             .opacity(configuration.isPressed ? 0.6 : 1)
     }
@@ -92,6 +93,7 @@ extension ButtonStyle where Self == Look {
     static var primary: Look { Look(kind: .primary) }
     static var plainer: Look { Look() }
     static var quiet: Look { Look(kind: .quiet) }
+    static var danger: Look { Look(kind: .danger) }
 }
 
 /// What goes one way between this device and a computer.

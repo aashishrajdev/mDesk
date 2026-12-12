@@ -23,7 +23,6 @@ pub const KIND: &str = if cfg!(target_os = "macos") { "mac" } else if cfg!(windo
 pub struct Net {
     /// Or why it could not start, say another mDesk already holds the port.
     node: Result<Node, String>,
-    name: String,
 }
 
 impl Net {
@@ -34,10 +33,9 @@ impl Net {
 
 /// Starts the node and forwards each of its events to the frontend as a `net` event.
 pub fn start(app: &AppHandle) {
-    let name = computer_name();
     let started = tauri::async_runtime::block_on(async {
         let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-        Node::start(&dir, &name, DEFAULT_PORT).await.map_err(|e| e.to_string())
+        Node::start(&dir, &computer_name(), DEFAULT_PORT).await.map_err(|e| e.to_string())
     });
     let node = match started {
         Ok((node, mut events)) => {
@@ -47,7 +45,7 @@ pub fn start(app: &AppHandle) {
                 Err(e) => eprintln!("files can't be received: {e}"),
             }
             sharing::start(app, &node);
-            web::start(app, &node, &name);
+            web::start(app, &node);
             extra::start(app, &node);
             let (app, link) = (app.clone(), node.clone());
             tauri::async_runtime::spawn(async move {
@@ -104,7 +102,7 @@ pub fn start(app: &AppHandle) {
             Err(e)
         }
     };
-    app.manage(Net { node, name });
+    app.manage(Net { node });
 }
 
 /// Says goodbye on the LAN, so peers drop this device at once, then exits.
@@ -161,12 +159,20 @@ pub fn lan_ip() -> Option<IpAddr> {
 pub fn device_info(net: State<Net>) -> Result<Value, String> {
     let node = net.node()?;
     Ok(json!({
-        "name": net.name,
+        "name": node.name(),
         "kind": KIND,
         "fingerprint": node.fingerprint(),
         "version": PROTOCOL_VERSION,
         "addr": lan_ip().map(|ip| SocketAddr::new(ip, node.port())),
     }))
+}
+
+/// What other devices call this one. Returns the name as it was kept.
+#[tauri::command]
+pub fn rename_device(net: State<Net>, name: String) -> Result<String, String> {
+    let node = net.node()?;
+    node.rename(&name).map_err(|e| e.to_string())?;
+    Ok(node.name())
 }
 
 /// Paired peers with their round-trip time in ms (null when not connected), nearby devices, file

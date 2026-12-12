@@ -3,14 +3,18 @@ package dev.mdesk
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.hardware.display.DisplayManager
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Environment
+import android.os.PowerManager
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.view.Display
 import androidx.compose.ui.unit.IntSize
 import java.io.File
 import java.util.UUID
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -95,9 +99,22 @@ object Desk {
     /** Asks a computer for an extra screen of this many pixels, and for what it plays. Again for a key picture, null to stop. */
     suspend fun extend(device: Device, size: IntSize?, sound: Boolean = false) {
         val (width, height) = (size?.width ?: 0) to (size?.height ?: 0)
+        val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+        val rate = if (saving()) 60 else display.supportedModes.maxOf { it.refreshRate }.roundToInt()
         // Not connected: it has none by now, and gets asked again.
-        val _ = runCatching { Core.ask("extend", "fingerprint" to device.fingerprint, "width" to width, "height" to height, "sound" to sound) }
+        val _ = runCatching {
+            Core.ask("extend", "fingerprint" to device.fingerprint, "width" to width, "height" to height, "rate" to rate.coerceAtMost(240), "sound" to sound)
+        }
     }
+
+    /** What other devices call this one. */
+    suspend fun rename(name: String) {
+        Core.ask("rename", "text" to name)
+        refresh()
+    }
+
+    /** The user wants the battery to last. */
+    fun saving() = context.getSystemService(PowerManager::class.java).isPowerSaveMode
 
     fun stopExtra(device: Device) = scope.launch { extend(device, null) }
 

@@ -16,18 +16,22 @@ use std::{
 };
 
 use mdesk_core::{
-    Act, Clip, DEFAULT_PORT, Event, Input, InputEvent, Message, Node, Notice, PROTOCOL_VERSION, Picture, Screen, ScreenSender, SoundSender,
+    Act, Clip, DEFAULT_PORT, Event, Input, InputEvent, Message, Node, Notice, PROTOCOL_VERSION, Picture, Screen, ScreenSender, SoundSender, SOONEST,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::runtime::Runtime;
+use tokio::{
+    runtime::Runtime,
+    time::{Interval, MissedTickBehavior},
+};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 struct Core {
     node: Node,
-    name: String,
     runtime: Runtime,
+    /// When fingers may send again.
+    ticks: Arc<tokio::sync::Mutex<Interval>>,
 }
 
 static CORE: Mutex<Option<Core>> = Mutex::new(None);
@@ -77,7 +81,12 @@ fn start(
             }
         }
     });
-    *core = Some(Core { node, name, runtime });
+    let mut ticks = {
+        let _in = runtime.enter();
+        tokio::time::interval(SOONEST)
+    };
+    ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    *core = Some(Core { node, runtime, ticks: Arc::new(ticks.into()) });
     Ok(())
 }
 
@@ -92,12 +101,19 @@ fn stop() {
 /// Waits for the answer.
 fn call(command: &str, args: &str) -> Result<Value> {
     // Not locked while it runs: pairing takes seconds.
-    let (node, name, handle) = {
+    let (node, ticks, handle) = {
         let core = core();
         let core = core.as_ref().ok_or("mDesk is not running")?;
-        (core.node.clone(), core.name.clone(), core.runtime.handle().clone())
+        (core.node.clone(), core.ticks.clone(), core.runtime.handle().clone())
     };
-    handle.block_on(run(&node, &name, command, serde_json::from_str(args)?))
+    handle.block_on(async {
+        let answer = run(&node, command, serde_json::from_str(args)?).await;
+        if command == "acts" {
+            // The apps send one at a time, and put together what fingers do until this returns.
+            ticks.lock().await.tick().await;
+        }
+        answer
+    })
 }
 
 /// Passes on what a computer's mouse and keyboard do here, until the node is gone. A mouse can move a
@@ -129,13 +145,14 @@ struct Args {
     notice: Option<Notice>,
     width: f64,
     height: f64,
+    rate: u8,
     sound: bool,
     txt: HashMap<String, String>,
     addrs: Vec<Ipv4Addr>,
     port: u16,
 }
 
-async fn run(node: &Node, name: &str, command: &str, args: Args) -> Result<Value> {
+async fn run(node: &Node, command: &str, args: Args) -> Result<Value> {
     match command {
         "devices" => {
             let peer = |p: mdesk_core::Peer| {
@@ -156,7 +173,7 @@ async fn run(node: &Node, name: &str, command: &str, args: Args) -> Result<Value
                     })
                 })
                 .collect();
-            Ok(json!({ "name": name, "peers": peers, "nearby": nearby }))
+            Ok(json!({ "name": node.name(), "peers": peers, "nearby": nearby }))
         }
         "pair" => {
             let addr = address(&args.addr)?;
@@ -170,6 +187,7 @@ async fn run(node: &Node, name: &str, command: &str, args: Args) -> Result<Value
                 Err(e) => Err(e.into()),
             }
         }
+        "rename" => Ok(json!(node.rename(&args.text)?)),
         "unpair" => Ok(json!(node.unpair(&args.fingerprint).await?)),
         "sendText" => {
             Ok(json!(node.send(&args.fingerprint, &Message::Clipboard(Clip::Text(args.text))).await?))
@@ -201,7 +219,7 @@ async fn run(node: &Node, name: &str, command: &str, args: Args) -> Result<Value
         // Again for a key picture. Without a size it stops.
         "extend" => {
             let size = (args.width > 0.0).then_some((args.width as u16, args.height as u16));
-            Ok(json!(node.send(&args.fingerprint, &Message::Extend { size, sound: args.sound }).await?))
+            Ok(json!(node.send(&args.fingerprint, &Message::Extend { size, rate: args.rate, sound: args.sound }).await?))
         }
         "wantText" => Ok(json!(node.send(&args.fingerprint, &Message::WantClipboard).await?)),
         // What to say about this device on mDNS, where the app does that.
@@ -242,6 +260,7 @@ fn event_json(event: Event) -> Option<Value> {
         Event::Message { from, message: Message::Clipboard(Clip::Text(text)) } => {
             json!({ "type": "text", "fingerprint": from, "text": text })
         }
+        Event::Message { from, message: Message::Name(_) } => json!({ "type": "changed", "fingerprint": from }),
         Event::Message { from, message: Message::NoScreen(why) } => json!({ "type": "noScreen", "fingerprint": from, "why": why }),
         Event::Message { from, message: Message::Blocked } => json!({ "type": "blocked", "fingerprint": from }),
         Event::Message { from, message: Message::Answer { key, text } } => {

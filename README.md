@@ -76,7 +76,8 @@ The [Android app](#get-mdesk) pairs by scanning a code, and stays linked while i
 - **The computer's mouse and keyboard work on the phone.** Push the pointer past the edge of the screen and it's on the
   phone. Click, drag, scroll and type there, then push it back. A right click or `Esc` goes back, the middle button
   goes home.
-- **Notifications** show up on the computer. Read them, answer them or clear them there.
+- **Notifications** show up on the computer, with the logo of their app. Answer right in the notification on a Mac or
+  Windows, or in mDesk on any computer. What makes no sound on the phone stays quiet there, too.
 - **The phone's screen** opens in a window on the computer. Click to tap, drag to swipe, type to write. The phone
   asks you first, every time. **Dim phone** makes its own screen as dark as it goes meanwhile; Android can't switch it
   off and still share it.
@@ -228,6 +229,9 @@ in the pairing panel.
 
 **On Linux,** sharing the mouse and keyboard needs X11, GNOME 45 or newer, or KDE Plasma 6.1 or newer.
 
+**To change a device's name,** click it under **Your desk**, then **Edit name**. On a phone or tablet, tap the logo at
+the top. The others hear the new name at once.
+
 **To update mDesk,** click the logo at the top, then **Check for updates**. On a computer or an Android phone it
 downloads the new version from this page, checks it and installs it. Apple lets only the App Store do that, so on an
 iPhone or iPad it just tells you.
@@ -254,6 +258,9 @@ iPhone or iPad it just tells you.
 2. **They connect directly.** Paired devices open one encrypted link, with nothing in between.
 3. **Your mouse goes first.** Moves, clicks and keys skip ahead of files and the clipboard, so a big file
    shouldn't slow your pointer down.
+4. **Fast in use, asleep otherwise.** While you move or touch something, devices talk 128 to 256 times a second, and
+   an extra screen draws as often as the device can, up to 120 times a second. Three seconds later the link is
+   silent again. A phone in battery saver gets 60 pictures a second.
 
 <sub>For the technically curious: mDNS to find devices, and one QUIC connection per pair. Mouse moves are
 datagrams, everything else uses reliable streams.</sub>

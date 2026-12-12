@@ -15,6 +15,7 @@ unsafe extern "C" {
         serial: u32,
         width: i32,
         height: i32,
+        rate: i32,
         picture: unsafe extern "C" fn(*mut c_void, *const u8, usize, bool, u64) -> bool,
         ended: unsafe extern "C" fn(*mut c_void),
         sound: unsafe extern "C" fn(*mut c_void, *const u8, usize),
@@ -53,12 +54,20 @@ struct To {
 impl Extra {
     /// Blocks for up to a few seconds. `ended` is called when the user stops it in the menu bar, or when
     /// the device is gone. It must not drop this.
-    pub fn start(name: &str, serial: u32, size: (u16, u16), screen: ScreenSender, ended: impl Fn() + Send + Sync + 'static) -> Result<Self, String> {
+    pub fn start(
+        name: &str,
+        serial: u32,
+        size: (u16, u16),
+        rate: u8,
+        screen: ScreenSender,
+        ended: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Self, String> {
         let name = CString::new(name.replace('\0', "")).unwrap_or_default();
         let to = Box::into_raw(Box::new(To { screen, sound: Mutex::default(), size, ended: Box::new(ended) }));
         let mut why = ptr::null_mut();
         unsafe {
-            let handle = mdesk_extra_start(name.as_ptr(), serial, size.0.into(), size.1.into(), picture, over, sound, to.cast(), &mut why);
+            let (width, height) = (size.0.into(), size.1.into());
+            let handle = mdesk_extra_start(name.as_ptr(), serial, width, height, rate.into(), picture, over, sound, to.cast(), &mut why);
             if handle.is_null() {
                 drop(Box::from_raw(to));
                 let problem = CStr::from_ptr(why).to_string_lossy().into_owned();

@@ -80,7 +80,6 @@ pub struct Web {
     /// None in tests.
     app: Option<AppHandle>,
     node: Node,
-    name: String,
     dir: PathBuf,
     state: Mutex<State>,
     /// Counts up whenever the page has something new to show.
@@ -135,10 +134,10 @@ struct Offer {
 }
 
 /// Lets phones in that paired before, and waits for new ones while a code is shown.
-pub fn start(app: &AppHandle, node: &Node, name: &str) {
+pub fn start(app: &AppHandle, node: &Node) {
     let (acts, queue) = mpsc::channel();
     let opened = || -> Result<_, Box<dyn StdError + Send + Sync>> {
-        Web::open(Some(app.clone()), node.clone(), name, app.path().app_data_dir()?, acts)
+        Web::open(Some(app.clone()), node.clone(), app.path().app_data_dir()?, acts)
     };
     let web = match opened() {
         Ok(web) => web,
@@ -163,7 +162,6 @@ impl Web {
     fn open(
         app: Option<AppHandle>,
         node: Node,
-        name: &str,
         dir: PathBuf,
         acts: mpsc::Sender<Vec<Act>>,
     ) -> Result<Arc<Self>, Box<dyn StdError + Send + Sync>> {
@@ -171,7 +169,7 @@ impl Web {
         // Not from 0: a page that stayed open over a restart would think it knows the news.
         let rev = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?.as_millis() as u64;
         let (changed, _) = watch::channel(rev);
-        Ok(Arc::new(Self { app, node, name: name.into(), dir, state: Mutex::new(state), changed, acts }))
+        Ok(Arc::new(Self { app, node, dir, state: Mutex::new(state), changed, acts }))
     }
 
     /// Starts accepting phones, and returns the page's address and a QR code that also has `code`.
@@ -379,7 +377,7 @@ impl Web {
         let s = lock(&self.state);
         json!({
             "rev": *self.changed.borrow(),
-            "computer": self.name,
+            "computer": self.node.name(),
             "system": net::KIND,
             "name": device.name,
             "input": can_type(),
@@ -742,7 +740,7 @@ mod tests {
         let (node, _) = Node::start(&dir, "Desk", 0).await.unwrap();
         node.set_download_dir(dir.join("in"));
         let (acts, queue) = mpsc::channel();
-        let web = Web::open(None, node, "Desk", dir.clone(), acts).unwrap();
+        let web = Web::open(None, node, dir.clone(), acts).unwrap();
         (web, dir, queue)
     }
 

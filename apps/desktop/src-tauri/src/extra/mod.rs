@@ -17,8 +17,9 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::sharing::lock;
 use system::Extra;
 
-/// A device, the screen it wants, and whether it plays the sound. Without a size, the screen goes away.
-type Job = (String, Option<(u16, u16)>, bool);
+/// A device, the screen it wants, how many pictures a second, and whether it plays the sound. Without a size,
+/// the screen goes away.
+type Job = (String, Option<(u16, u16)>, u8, bool);
 
 pub struct Extras {
     /// By device.
@@ -32,14 +33,14 @@ pub fn start(app: &AppHandle, node: &Node) {
     app.manage(Extras { on: Mutex::default(), jobs });
     let (app, node) = (app.clone(), node.clone());
     thread::spawn(move || {
-        for (device, size, sound) in queue {
-            change(&app, &node, &device, size, sound);
+        for (device, size, rate, sound) in queue {
+            change(&app, &node, &device, size, rate, sound);
             let _ = app.emit("net", json!({ "type": "extra", "fingerprint": device }));
         }
     });
 }
 
-fn change(app: &AppHandle, node: &Node, device: &str, size: Option<(u16, u16)>, sound: bool) {
+fn change(app: &AppHandle, node: &Node, device: &str, size: Option<(u16, u16)>, rate: u8, sound: bool) {
     let extras = app.state::<Extras>();
     let size = size.map(fitting);
     let hear = |extra: &Extra| {
@@ -60,10 +61,10 @@ fn change(app: &AppHandle, node: &Node, device: &str, size: Option<(u16, u16)>, 
     let Some(peer) = node.peers().into_iter().find(|p| p.fingerprint == device) else { return };
     let Ok(screen) = node.share_screen(device) else { return };
     let (jobs, gone) = (extras.jobs.clone(), device.to_owned());
-    let ended = move || _ = jobs.send((gone.clone(), None, false));
+    let ended = move || _ = jobs.send((gone.clone(), None, 0, false));
     // The same number each time, so that the system remembers where the user put this screen.
     let serial = u32::from_str_radix(&device[..8], 16).unwrap_or(1);
-    match Extra::start(&peer.name, serial, size, screen, ended) {
+    match Extra::start(&peer.name, serial, size, rate.clamp(30, 120), screen, ended) {
         Ok(extra) => {
             hear(&extra);
             lock(&extras.on).insert(device.to_owned(), extra);
@@ -88,9 +89,9 @@ pub fn on_event(app: &AppHandle, node: &Node, e: &Event) -> bool {
     // Another computer has screens of its own.
     let handheld = |from: &String| node.peers().iter().any(|p| p.fingerprint == *from && p.kind.is_handheld());
     match e {
-        Event::Message { from, message: Message::Extend { size, sound } } => {
+        Event::Message { from, message: Message::Extend { size, rate, sound } } => {
             if handheld(from) {
-                let _ = extras.jobs.send((from.clone(), *size, *sound));
+                let _ = extras.jobs.send((from.clone(), *size, *rate, *sound));
             }
             true
         }
@@ -101,7 +102,7 @@ pub fn on_event(app: &AppHandle, node: &Node, e: &Event) -> bool {
             false
         }
         Event::Disconnected(from) | Event::Unpaired(from) => {
-            let _ = extras.jobs.send((from.clone(), None, false));
+            let _ = extras.jobs.send((from.clone(), None, 0, false));
             false
         }
         _ => false,
@@ -136,7 +137,7 @@ fn place(screen: Option<Screen>, acts: &mut Vec<Act>) {
 #[tauri::command]
 pub fn stop_extra(net: State<crate::net::Net>, extras: State<Extras>, fingerprint: String) -> Result<(), String> {
     tell(net.node()?, &fingerprint, "Stopped on the computer.".into());
-    extras.jobs.send((fingerprint, None, false)).map_err(|e| e.to_string())
+    extras.jobs.send((fingerprint, None, 0, false)).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

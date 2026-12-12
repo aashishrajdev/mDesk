@@ -87,7 +87,7 @@ final class Desk {
             var values = URLResourceValues()
             values.isExcludedFromBackup = true
             try dir.setResourceValues(values)
-            // shortcut: iOS calls every phone "iPhone"; let the user name it when someone pairs two.
+            // iOS calls every phone "iPhone". The user can change it in the menu.
             try await Core.start(dir: dir, name: UIDevice.current.name, downloads: .documentsDirectory, ipad: !isPhone)
             let service = try await Core.ask("service") as? Core.JSON
             if let port = service?["port"] as? Int32, let txt = service?["txt"] as? [String: String] {
@@ -231,9 +231,20 @@ final class Desk {
     /// nil to stop.
     func extend(_ device: Device, _ size: CGSize?, sound: Bool = false) async {
         let size = size ?? .zero
+        let rate = ProcessInfo.processInfo.isLowPowerModeEnabled ? 60 : UIScreen.main.maximumFramesPerSecond
         do {
-            try await Core.ask("extend", ["fingerprint": device.fingerprint, "width": size.width, "height": size.height, "sound": sound])
+            try await Core.ask("extend", [
+                "fingerprint": device.fingerprint, "width": size.width, "height": size.height, "rate": rate, "sound": sound,
+            ])
         } catch {} // Not connected: it has none by now, and gets asked again.
+    }
+
+    /// What other devices call this one.
+    func rename(_ name: String) async throws {
+        try await Core.ask("rename", ["text": name])
+        let service = try await Core.ask("service") as? Core.JSON
+        if let txt = service?["txt"] as? [String: String] { nearby?.say(txt) }
+        await refresh()
     }
 
     // MARK: Files

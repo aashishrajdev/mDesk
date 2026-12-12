@@ -6,6 +6,8 @@ struct SideMenu: View {
     @State private var status: String?
     @State private var page: URL?
     @State private var busy = false
+    @State private var name = Desk.shared.name
+    @State private var problem: String?
 
     private static let latest = URL(string: "https://api.github.com/repos/aashishrajdev/mDesk/releases/latest")!
     private let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
@@ -22,12 +24,26 @@ struct SideMenu: View {
             Button("Check for updates") { Task { await look() } }.buttonStyle(.primary).disabled(busy)
             if let status { Note(status) }
             if let page { Link("See it on GitHub", destination: page).buttonStyle(.plainer) }
+            Divide()
+            Field(label: "Name of this \(UIDevice.current.model)", hint: "", value: $name)
+            Button("Save name", action: rename).buttonStyle(.plainer)
+                .disabled(name == Desk.shared.name || name.trimmingCharacters(in: .whitespaces).isEmpty)
+            if let problem { Note(problem) }
             Button("Close", action: close).buttonStyle(.quiet)
             Spacer()
         }
         .padding(20).frame(width: 300).frame(maxHeight: .infinity).background(Color.panel)
         .overlay(alignment: .trailing) { Color.line.frame(width: 1).ignoresSafeArea() }
         .accessibilityAddTraits(.isModal).accessibilityAction(.escape, close)
+    }
+
+    private func rename() {
+        Task {
+            do {
+                try await Desk.shared.rename(name)
+                (name, problem) = (Desk.shared.name, nil)
+            } catch { problem = error.localizedDescription }
+        }
     }
 
     private func look() async {

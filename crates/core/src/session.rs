@@ -3,14 +3,16 @@
 
 use std::{
     collections::{HashMap, VecDeque},
+    fs,
     net::{Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, atomic::AtomicU64, mpsc},
+    thread,
     time::{Duration, Instant},
 };
 
 use quinn::{
-    Connection, Endpoint, Incoming, RecvStream, SendStream, TransportConfig,
+    AckFrequencyConfig, Connection, Endpoint, Incoming, RecvStream, SendStream, TransportConfig, congestion::CubicConfig,
     crypto::rustls::HandshakeData,
 };
 use tokio::{
@@ -26,9 +28,10 @@ use crate::{
     DeviceKind, Error, Input, MAX_CLIP, NearbyDevice, Picture, Result,
     discovery::{self, Discovery},
     identity::{ALPN_PAIR, ALPN_SESSION, Allow, Identity, peer_fingerprint},
+    input::tick,
     pairing,
     proto::{self, Message, PROTOCOL_VERSION},
-    store::{Peer, Store},
+    store::{Peer, Store, write_atomic},
 };
 
 /// UDP port to listen on. Fixed, so a peer paired by IP:port finds us again after a restart.
@@ -71,7 +74,9 @@ pub struct Node(Arc<Inner>);
 
 struct Inner {
     id: Identity,
-    name: String,
+    name: Mutex<String>,
+    /// Where the name is kept once the user chose one.
+    name_file: PathBuf,
     endpoint: Endpoint,
     discovery: Option<Discovery>,
     state: Arc<Mutex<State>>,
@@ -102,14 +107,18 @@ pub(crate) struct Link {
     control: Arc<tokio::sync::Mutex<SendStream>>,
     /// Numbers the pointer positions we send.
     pub(crate) seq: Arc<AtomicU64>,
+    /// Keeps the link ticking for a while.
+    awake: mpsc::Sender<()>,
 }
 
 impl Node {
     /// Loads (or on first run creates) this device's identity and paired peers in `dir`, listens
     /// on UDP `port` (0 = any free port), advertises on mDNS and connects to paired peers.
-    /// Must run inside a tokio runtime.
+    /// Must run inside a tokio runtime. It is called `name` until the user chooses another with `rename`.
     pub async fn start(dir: &Path, name: &str, port: u16) -> Result<(Self, UnboundedReceiver<Event>)> {
         let id = Identity::load_or_create(dir)?;
+        let name_file = dir.join("name");
+        let name = fs::read_to_string(&name_file).ok().and_then(|n| clean(&n)).unwrap_or_else(|| name.to_owned());
         let state = Arc::new(Mutex::new(State {
             store: Store::load(dir)?,
             pairing: pairing::Host::default(),
@@ -136,11 +145,11 @@ impl Node {
         let (found_tx, mut found_rx) = unbounded_channel();
         let port = endpoint.local_addr()?.port();
         // On iOS only the system may use multicast: the app asks it, and says what it hears with `found`.
-        let discovery = (!cfg!(test) && !cfg!(target_os = "ios")).then(|| Discovery::start(name, &id.fingerprint, port, found_tx).ok()).flatten();
+        let discovery = (!cfg!(test) && !cfg!(target_os = "ios")).then(|| Discovery::start(&name, &id.fingerprint, port, found_tx).ok()).flatten();
 
         let (events, rx) = unbounded_channel();
         let runtime = Handle::current();
-        let node = Self(Arc::new(Inner { id, name: name.to_owned(), endpoint, discovery, state, events, runtime }));
+        let node = Self(Arc::new(Inner { id, name: name.into(), name_file, endpoint, discovery, state, events, runtime }));
         let n = node.clone();
         tokio::spawn(async move {
             while let Some(e) = found_rx.recv().await {
@@ -213,7 +222,7 @@ impl Node {
                 e => e,
             })?;
             let fingerprint = peer_fingerprint(&conn).ok_or(Error::Protocol)?;
-            let offer = pairing::join(&conn, &code, &self.0.name, self.fingerprint(), &fingerprint)
+            let offer = pairing::join(&conn, &code, &self.name(), self.fingerprint(), &fingerprint)
                 .await
                 .map_err(|e| conn.close_reason().map_or(e, pairing::refusal))?;
             conn.close(0u32.into(), b"paired");
@@ -260,7 +269,14 @@ impl Node {
     }
 
     pub(crate) async fn write_control(&self, fingerprint: &str, message: &Message) -> Result<()> {
-        let control = self.state().links.get(fingerprint).map(|l| l.control.clone()).ok_or(Error::NotConnected)?;
+        let control = {
+            let s = self.state();
+            let link = s.links.get(fingerprint).ok_or(Error::NotConnected)?;
+            if let Message::Acts(_) = message {
+                let _ = link.awake.send(());
+            }
+            link.control.clone()
+        };
         proto::write(&mut *control.lock().await, message).await
     }
 
@@ -291,7 +307,30 @@ impl Node {
 
     /// What this device has to say about itself on mDNS, where the app does that: its TXT record.
     pub fn txt(&self) -> [(&'static str, String); 4] {
-        discovery::txt(&self.0.name, self.fingerprint())
+        discovery::txt(&self.name(), self.fingerprint())
+    }
+
+    /// What other devices call this one.
+    pub fn name(&self) -> String {
+        self.0.name.lock().unwrap().clone()
+    }
+
+    /// Keeps the name, and tells it to everyone: those that are linked now, and the others when they link.
+    pub fn rename(&self, name: &str) -> Result<()> {
+        let name = clean(name).ok_or(Error::NoName)?;
+        write_atomic(&self.0.name_file, name.as_bytes())?;
+        *self.0.name.lock().unwrap() = name.clone();
+        if let Some(discovery) = &self.0.discovery {
+            discovery.announce(&name)?;
+        }
+        let linked: Vec<_> = self.state().links.keys().cloned().collect();
+        linked.into_iter().for_each(|fp| self.tell_name(fp));
+        Ok(())
+    }
+
+    fn tell_name(&self, fp: String) {
+        let node = self.clone();
+        self.0.runtime.spawn(async move { _ = node.write_control(&fp, &Message::Name(node.name())).await });
     }
 
     /// The app found a device on mDNS.
@@ -372,7 +411,8 @@ impl Node {
             Ok(code) => code,
             Err(reason) => return conn.close(reason, b""),
         };
-        let attempt = pairing::respond(&conn, &code, &self.0.name, self.fingerprint(), &fp);
+        let name = self.name();
+        let attempt = pairing::respond(&conn, &code, &name, self.fingerprint(), &fp);
         let result = timeout(PAIR_TIMEOUT, attempt).await.unwrap_or_else(|e| Err(e.into())).and_then(
             |(offer, send, reply)| {
                 let peer = Peer { name: offer.name, kind: offer.kind, fingerprint: fp, addr: conn.remote_address() };
@@ -432,7 +472,11 @@ impl Node {
             // Only a hint for the next dial; the old address is still a fine fallback.
             let _ = s.store.upsert(Peer { addr: conn.remote_address(), ..peer });
         }
-        let link = Link { conn: conn.clone(), control: Arc::new(send.into()), seq: Arc::default() };
+        let (awake, calls) = mpsc::channel();
+        let to = conn.clone();
+        // An empty one means nothing to the other side. The thread ends with the link.
+        thread::spawn(move || tick(&calls, |()| _ = to.send_datagram(Default::default())));
+        let link = Link { conn: conn.clone(), control: Arc::new(send.into()), seq: Arc::default(), awake };
         let old = s.links.insert(fp.clone(), link);
         drop(s);
         // Newest wins: a fresh dial after a network drop or a restart replaces the stalled connection.
@@ -441,6 +485,7 @@ impl Node {
             self.emit(Event::Disconnected(fp.clone()));
         }
         self.emit(Event::Connected(fp.clone()));
+        self.tell_name(fp.clone());
         tokio::spawn(self.clone().receive_input(fp.clone(), conn.clone()));
         // Every other stream that goes both ways carries one file.
         let (node, files, peer) = (self.clone(), conn.clone(), fp.clone());
@@ -457,6 +502,17 @@ impl Node {
                     Ok(Message::Unpair) => {
                         let _ = node.forget(&fp);
                         return;
+                    }
+                    Ok(Message::Name(name)) => {
+                        let mut s = node.state();
+                        let old = s.store.get(&fp).cloned();
+                        if let (Some(name), Some(old)) = (clean(&name), old)
+                            && name != old.name
+                        {
+                            let _ = s.store.upsert(Peer { name: name.clone(), ..old });
+                            drop(s);
+                            node.emit(Event::Message { from: fp.clone(), message: Message::Name(name) });
+                        }
                     }
                     // Checked here too: a peer's build may not cap what it sends.
                     Ok(Message::Clipboard(clip)) if clip.len() > MAX_CLIP => {}
@@ -533,6 +589,12 @@ impl Node {
     }
 }
 
+/// A name that fits on a tile, or None when nothing is left of it.
+fn clean(name: &str) -> Option<String> {
+    let name: String = name.chars().filter(|c| !c.is_control()).take(40).collect();
+    Some(name.trim().to_owned()).filter(|n| !n.is_empty())
+}
+
 fn transport(keep_alive: bool) -> Arc<TransportConfig> {
     let mut t = TransportConfig::default();
     t.max_idle_timeout(Some(IDLE_TIMEOUT.try_into().expect("30 s is a valid idle timeout")));
@@ -541,6 +603,14 @@ fn transport(keep_alive: bool) -> Arc<TransportConfig> {
     t.initial_rtt(Duration::from_millis(100));
     // Only the dialer pings, so an idle link costs one packet each way per 15 s.
     t.keep_alive_interval(keep_alive.then_some(KEEP_ALIVE));
+    // Wi-Fi takes turns, so an answer to every second packet holds up the pictures it answers.
+    let mut acks = AckFrequencyConfig::default();
+    acks.ack_eliciting_threshold(10u32.into()).max_ack_delay(Some(Duration::from_millis(5)));
+    t.ack_frequency_config(Some(acks));
+    // The first picture of a screen goes in one go, instead of 15 KB and then waiting for an answer.
+    let mut start = CubicConfig::default();
+    start.initial_window(1 << 20);
+    t.congestion_controller_factory(Arc::new(start));
     // Room for a few pointer positions. On a busy link old ones are dropped, not queued up.
     t.datagram_send_buffer_size(256);
     Arc::new(t)
@@ -595,6 +665,12 @@ mod tests {
         let before = (sent(&ab), sent(&ba));
         sleep(Duration::from_secs(3)).await;
         assert_eq!((sent(&ab), sent(&ba)), before, "an idle link only sends the 15 s keep-alive");
+
+        a.send(b.fingerprint(), &Message::Acts(Vec::new())).await.unwrap();
+        sleep(Duration::from_secs(1)).await;
+        let ticks = sent(&ab) - before.0;
+        assert!(ticks >= 60, "{ticks} in the second after a finger moved"); // 128, on a computer with nothing else to do
+        eprintln!("{ticks} in a second, {:?} there and back", ab.rtt());
     }
 
     #[tokio::test]
@@ -609,6 +685,20 @@ mod tests {
         assert_eq!(b.nearby().len(), 1, "garbage");
         b.gone(a.fingerprint());
         assert!(b.nearby().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_new_name_stays_and_reaches_the_others() {
+        let ((a, _a_rx), (b, mut b_rx)) = paired().await;
+        assert!(matches!(a.rename(" \n "), Err(Error::NoName)));
+        a.rename(" Studio\n ").unwrap();
+        next(&mut b_rx, |e| matches!(e, Event::Message { message: Message::Name(n), .. } if n == "Studio")).await;
+        assert_eq!((a.name().as_str(), b.peers()[0].name.as_str()), ("Studio", "Studio"));
+        assert_eq!(a.txt()[0].1, "Studio");
+
+        let dir = test_dir();
+        drop(Node::start(&dir, "Mac", 0).await.unwrap().0.rename("Desk"));
+        assert_eq!(Node::start(&dir, "Mac", 0).await.unwrap().0.name(), "Desk");
     }
 
     #[tokio::test]

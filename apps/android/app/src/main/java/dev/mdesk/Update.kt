@@ -28,9 +28,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -167,6 +171,12 @@ fun Menu(open: Boolean, close: () -> Unit) {
             }
             Button("Check for updates", Modifier.fillMaxWidth(), primary = true, enabled = status?.busy != true) { Updater.start(context) }
             status?.let { Note(it.text) }
+            val now = Desk.state.collectAsState().value.name
+            var name by remember(now) { mutableStateOf(now) }
+            Field("Name of this device", name, KeyboardOptions.Default) { name = it }
+            Button("Save name", Modifier.fillMaxWidth(), enabled = name != now && name.isNotBlank()) {
+                Desk.scope.launch { runCatching { Desk.rename(name) }.onFailure { Desk.say(it.message) } }
+            }
             Button("Close", Modifier.fillMaxWidth(), quiet = true, onClick = close)
         }
     }

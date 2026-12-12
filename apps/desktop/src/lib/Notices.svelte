@@ -5,10 +5,9 @@
   import Button from "$lib/ui/Button.svelte";
   import type { NetEvent, Notice } from "$lib/net";
 
-  let { fingerprint, name }: { fingerprint: string; name: string } = $props();
+  type Props = { fingerprint: string; name: string; answering: { key: string; text: string } };
+  let { fingerprint, name, answering = $bindable() }: Props = $props();
   let notices = $state<Notice[]>([]);
-  let answering = $state(""); // key of the notification with an open answer field
-  let text = $state("");
   let error = $state("");
 
   async function refresh() {
@@ -24,7 +23,7 @@
     error = "";
     try {
       await invoke("answer_notice", { fingerprint, key, text });
-      answering = "";
+      answering = { key: "", text: "" };
       await refresh();
     } catch (e) {
       error = String(e);
@@ -33,7 +32,7 @@
 
   const icon = (bytes: number[]) => `data:image/png;base64,${btoa(String.fromCharCode(...bytes))}`;
   const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  const focus = (field: HTMLInputElement) => field.focus();
+  const focus = (field: HTMLInputElement) => (field.focus(), field.scrollIntoView({ block: "center" }));
 </script>
 
 <section aria-label="Notifications of {name}">
@@ -51,14 +50,14 @@
         </div>
         {#if n.title}<p class="title">{n.title}</p>{/if}
         {#if n.text}<p class="text">{n.text}</p>{/if}
-        {#if answering === n.key}
-          <form onsubmit={(e) => (e.preventDefault(), text.trim() && answer(n.key, text))}>
-            <input aria-label="Answer {n.title || n.app}" autocomplete="off" bind:value={text} {@attach focus} />
-            <Button variant="primary" type="submit" disabled={!text.trim()}>Send</Button>
+        {#if answering.key === n.key}
+          <form onsubmit={(e) => (e.preventDefault(), answering.text.trim() && answer(n.key, answering.text))}>
+            <input aria-label="Answer {n.title || n.app}" autocomplete="off" bind:value={answering.text} {@attach focus} />
+            <Button variant="primary" type="submit" disabled={!answering.text.trim()}>Send</Button>
           </form>
         {:else}
           <div class="acts">
-            {#if n.reply}<Button variant="quiet" onclick={() => ((answering = n.key), (text = ""))}>Reply</Button>{/if}
+            {#if n.reply}<Button onclick={() => (answering = { key: n.key, text: "" })}>Reply</Button>{/if}
             <Button variant="quiet" aria-label="Clear {n.title || n.app}" onclick={() => answer(n.key, null)}>Clear</Button>
           </div>
         {/if}
@@ -115,7 +114,7 @@
   }
   .acts {
     display: flex;
-    gap: var(--space-5);
+    gap: var(--space-2);
   }
   form {
     display: flex;

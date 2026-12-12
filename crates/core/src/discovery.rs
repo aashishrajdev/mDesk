@@ -21,7 +21,11 @@ pub struct NearbyDevice {
     pub addr: SocketAddr,
 }
 
-pub(crate) struct Discovery(ServiceDaemon);
+pub(crate) struct Discovery {
+    daemon: ServiceDaemon,
+    fingerprint: String,
+    port: u16,
+}
 
 impl NearbyDevice {
     /// Reads a device's TXT record. Anything malformed is ignored: it comes from anyone on the LAN.
@@ -49,14 +53,9 @@ pub(crate) fn txt(name: &str, fingerprint: &str) -> [(&'static str, String); 4] 
 impl Discovery {
     /// Advertises this device and sends `Event::Nearby` / `Event::NearbyGone` for others.
     pub(crate) fn start(name: &str, fingerprint: &str, port: u16, tx: UnboundedSender<Event>) -> Result<Self> {
-        let daemon = ServiceDaemon::new()?;
-        let instance = &fingerprint[..16];
-        let mut info = ServiceInfo::new(SERVICE, instance, &format!("{instance}.local."), "", port, &txt(name, fingerprint)[..])?
-            .enable_addr_auto();
-        info.set_host_ttl(TTL)?;
-        info.set_other_ttl(TTL)?;
-        daemon.register(info)?;
-        let browse = daemon.browse(SERVICE)?;
+        let this = Self { daemon: ServiceDaemon::new()?, fingerprint: fingerprint.to_owned(), port };
+        this.announce(name)?;
+        let browse = this.daemon.browse(SERVICE)?;
         let me = fingerprint.to_owned();
         tokio::spawn(async move {
             // mDNS names to devices: removals only carry the name, and refreshes repeat devices.
@@ -81,12 +80,22 @@ impl Discovery {
                 }
             }
         });
-        Ok(Self(daemon))
+        Ok(this)
+    }
+
+    /// Again with another name replaces what it said before.
+    pub(crate) fn announce(&self, name: &str) -> Result<()> {
+        let instance = &self.fingerprint[..16];
+        let txt = txt(name, &self.fingerprint);
+        let mut info = ServiceInfo::new(SERVICE, instance, &format!("{instance}.local."), "", self.port, &txt[..])?.enable_addr_auto();
+        info.set_host_ttl(TTL)?;
+        info.set_other_ttl(TTL)?;
+        Ok(self.daemon.register(info)?)
     }
 
     /// Sends goodbye packets, so peers drop us at once instead of waiting for expiry.
     pub(crate) async fn shutdown(&self) {
-        if let Ok(done) = self.0.shutdown() {
+        if let Ok(done) = self.daemon.shutdown() {
             let _ = done.recv_async().await;
         }
     }

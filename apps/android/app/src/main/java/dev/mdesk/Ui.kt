@@ -50,17 +50,18 @@ class Colors(
     val muted: Color,
     val accent: Color,
     val onAccent: Color,
+    val danger: Color,
     val ok: Color,
     val dot: Color,
 )
 
 private val Dark = Colors(
     Color(0xFF0B0C0E), Color(0xFF121418), Color(0xFF1A1D22), Color(0xFF262A30), Color(0xFFECEDEF),
-    Color(0xFF9BA1A9), Color(0xFFFF5A1F), Color(0xFF140803), Color(0xFF8FE36B), Color(0xFF23272D),
+    Color(0xFF9BA1A9), Color(0xFFFF5A1F), Color(0xFF140803), Color(0xFFFF6B7D), Color(0xFF8FE36B), Color(0xFF23272D),
 )
 private val Light = Colors(
     Color(0xFFF4F3EF), Color(0xFFFFFFFF), Color(0xFFECEBE6), Color(0xFFD9D7D0), Color(0xFF141517),
-    Color(0xFF5C6068), Color(0xFFC73A0C), Color(0xFFFFFFFF), Color(0xFF1F7A1F), Color(0xFFCFCDC6),
+    Color(0xFF5C6068), Color(0xFFC73A0C), Color(0xFFFFFFFF), Color(0xFFB3173A), Color(0xFF1F7A1F), Color(0xFFCFCDC6),
 )
 val LocalColors = staticCompositionLocalOf { Dark }
 
@@ -97,18 +98,18 @@ fun Note(text: String) = Label(
 )
 
 @Composable
-fun Button(text: String, modifier: Modifier = Modifier, primary: Boolean = false, quiet: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+fun Button(text: String, modifier: Modifier = Modifier, primary: Boolean = false, quiet: Boolean = false, danger: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val c = LocalColors.current
     val look = when {
         primary && enabled -> Modifier.background(c.accent)
-        quiet -> Modifier
-        else -> Modifier.background(c.panel).border(1.dp, c.line, Shape)
+        quiet -> Modifier.background(c.raise)
+        else -> Modifier.background(c.panel).border(1.dp, if (danger) c.danger else c.line, Shape)
     }
     Box(
         modifier.clip(Shape).then(look).clickable(enabled, role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(16.dp, 8.dp),
         Alignment.Center,
     ) {
-        Label(text, color = if (primary && enabled) c.onAccent else if (quiet || !enabled) c.muted else c.text, bold = primary)
+        Label(text, color = if (primary && enabled) c.onAccent else if (!enabled) c.muted else if (danger) c.danger else c.text, bold = primary || danger)
     }
 }
 

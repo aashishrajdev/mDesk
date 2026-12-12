@@ -13,11 +13,11 @@ use tauri::{
     AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder,
     ipc::{Channel, InvokeResponseBody},
 };
-use tauri_plugin_notification::NotificationExt;
 
 use crate::{
     extra::Extras,
     net::Net,
+    notes,
     sharing::lock,
     web::{Web, can_type},
 };
@@ -33,6 +33,8 @@ pub struct Phones {
     screens: Mutex<HashMap<String, Shown>>,
     /// When a phone last heard that this computer can't be controlled yet.
     blocked: Mutex<Option<Instant>>,
+    /// The notification that the user wants to answer in the window, and what is typed already.
+    asked: Mutex<Option<(String, String, String)>>,
 }
 
 #[derive(Default)]
@@ -58,13 +60,13 @@ pub fn on_event(app: &AppHandle, node: &Node, e: &Event) -> bool {
     match e {
         Event::Message { from, message: Message::Notice(notice) } => {
             if notice.fresh && !app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false)) {
-                let title = if notice.title.is_empty() { &notice.app } else { &notice.title };
-                let _ = app.notification().builder().title(title).body(&notice.text).show();
+                notes::show(from, notice);
             }
             let mut all = lock(&phones.notices);
             add(all.entry(from.clone()).or_default(), notice.clone());
         }
         Event::Message { from, message: Message::NoticeGone(key) } => {
+            notes::gone(from, key);
             if let Some(notices) = lock(&phones.notices).get_mut(from) {
                 notices.retain(|n| n.key != *key);
             }
@@ -125,6 +127,10 @@ impl Phones {
         lock(&self.notices).get(fingerprint).map_or(0, Vec::len)
     }
 
+    pub fn ask(&self, from: String, key: String, text: String) {
+        *lock(&self.asked) = Some((from, key, text));
+    }
+
     /// Passes a frame to the phone's window, and opens that when the phone started by itself.
     fn show(&self, app: &AppHandle, from: &str, picture: Option<&Picture>) {
         let mut screens = lock(&self.screens);
@@ -181,7 +187,7 @@ fn open(app: &AppHandle, fingerprint: &str) {
     let Some(peer) = peers.into_iter().find(|p| p.fingerprint == fingerprint) else { return };
     lock(&app.state::<Phones>().screens).entry(peer.fingerprint.clone()).or_default().window = true;
     let page = WebviewUrl::App(format!("screen?{fingerprint}").into());
-    let window = WebviewWindowBuilder::new(app, label_of(fingerprint), page).title(&peer.name).inner_size(380.0, 860.0);
+    let window = WebviewWindowBuilder::new(app, label_of(fingerprint), page).title(&peer.name).inner_size(430.0, 860.0);
     if let Err(e) = window.build() {
         eprintln!("the window for a phone's screen did not open: {e}");
         lock(&app.state::<Phones>().screens).remove(fingerprint);
@@ -220,20 +226,28 @@ pub fn notices(phones: State<Phones>, fingerprint: String) -> Vec<Notice> {
     lock(&phones.notices).get(&fingerprint).map(|n| n.iter().rev().cloned().collect()).unwrap_or_default()
 }
 
-/// Answers a notification, or swipes it away when there is no text.
+/// The notification that was clicked, once: the phone, the key, and what was typed but not sent.
 #[tauri::command]
-pub async fn answer_notice(
-    net: State<'_, Net>,
-    phones: State<'_, Phones>,
-    fingerprint: String,
-    key: String,
-    text: Option<String>,
-) -> Result<(), String> {
+pub fn asked_answer(phones: State<Phones>) -> Option<(String, String, String)> {
+    lock(&phones.asked).take()
+}
+
+#[tauri::command]
+pub async fn answer_notice(app: AppHandle, fingerprint: String, key: String, text: Option<String>) -> Result<(), String> {
+    answer(&app, &fingerprint, &key, text).await
+}
+
+/// Answers a notification, or swipes it away when there is no text.
+pub async fn answer(app: &AppHandle, from: &str, key: &str, text: Option<String>) -> Result<(), String> {
     let gone = text.is_none();
-    net.node()?.send(&fingerprint, &Message::Answer { key: key.clone(), text }).await.map_err(|e| e.to_string())?;
+    let message = Message::Answer { key: key.to_owned(), text };
+    app.state::<Net>().node()?.send(from, &message).await.map_err(|e| e.to_string())?;
     // Some can't be swiped away on the phone. They still go from here.
-    if gone && let Some(notices) = lock(&phones.notices).get_mut(&fingerprint) {
-        notices.retain(|n| n.key != key);
+    if gone {
+        notes::gone(from, key);
+        if let Some(notices) = lock(&app.state::<Phones>().notices).get_mut(from) {
+            notices.retain(|n| n.key != key);
+        }
     }
     Ok(())
 }

@@ -212,7 +212,7 @@ private struct Overview: View {
         Button(unpairing ? "Tap again to unpair" : "Unpair \(device.name)") {
             if unpairing { Task { await Desk.shared.unpair(device) } } else { unpairing = true }
         }
-        .buttonStyle(.quiet)
+        .buttonStyle(.danger)
     }
 
     private func link(_ name: String, _ detail: String, _ go: @escaping () -> Void) -> some View {
