@@ -74,7 +74,10 @@ class ScreenService : Service() {
         val projection = getSystemService(MediaProjectionManager::class.java).getMediaProjection(Activity.RESULT_OK, data) ?: return START_NOT_STICKY
         this.projection = projection
         projection.registerCallback(object : MediaProjection.Callback() {
-            override fun onStop() = stopSelf()
+            override fun onStop() {
+                // Not when a newer one took its place.
+                if (this@ScreenService.projection === projection) stopSelf()
+            }
         }, handler)
         instance = this
         Desk.scope.launch {
@@ -193,10 +196,11 @@ class ScreenService : Service() {
     private fun release() {
         display?.release()
         codec?.release()
-        projection?.stop()
+        val old = projection
         display = null
         codec = null
         projection = null
+        old?.stop()
     }
 
     override fun onDestroy() {

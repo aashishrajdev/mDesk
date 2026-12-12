@@ -28,10 +28,27 @@ const MAX_NOTICES: usize = 50;
 pub struct Phones {
     /// By phone, the newest last.
     notices: Mutex<HashMap<String, Vec<Notice>>>,
-    /// The windows that show a phone's screen. None until the page in it is ready.
-    screens: Mutex<HashMap<String, Option<Channel<InvokeResponseBody>>>>,
+    /// The screens that are shown here, by phone.
+    screens: Mutex<HashMap<String, Shown>>,
     /// When a phone last heard that this computer can't be controlled yet.
     blocked: Mutex<Option<Instant>>,
+}
+
+#[derive(Default)]
+struct Shown {
+    window: bool,
+    /// Where its pictures go, once the page in the window is ready.
+    page: Option<Channel<InvokeResponseBody>>,
+    /// Pictures are arriving. They do for a moment after the window closed.
+    live: bool,
+}
+
+impl Shown {
+    /// Returns whether a window has to open: the phone started by itself.
+    fn arrives(&mut self) -> bool {
+        let began = !std::mem::replace(&mut self.live, true);
+        began && !self.window
+    }
 }
 
 /// Returns false for events that are not about phones.
@@ -72,9 +89,6 @@ pub fn on_event(app: &AppHandle, node: &Node, e: &Event) -> bool {
         }
         Event::Disconnected(from) | Event::Unpaired(from) => {
             lock(&phones.notices).remove(from);
-            if let Some(Some(screen)) = lock(&phones.screens).get(from) {
-                let _ = screen.send(InvokeResponseBody::Raw(Vec::new()));
-            }
             return false;
         }
         _ => return false,
@@ -105,14 +119,18 @@ impl Phones {
     /// Passes a frame to the phone's window, and opens that when the phone started by itself.
     fn show(&self, app: &AppHandle, from: &str, picture: Option<&Picture>) {
         let mut screens = lock(&self.screens);
-        match (screens.get(from), picture) {
-            (Some(Some(screen)), picture) => _ = screen.send(InvokeResponseBody::Raw(picture.map_or_else(Vec::new, pack))),
-            (None, Some(_)) => {
-                screens.insert(from.to_owned(), None);
-                let (app, from) = (app.clone(), from.to_owned());
-                tauri::async_runtime::spawn_blocking(move || open(&app, &from));
+        let shown = screens.entry(from.to_owned()).or_default();
+        if let Some(page) = &shown.page {
+            let _ = page.send(InvokeResponseBody::Raw(picture.map_or_else(Vec::new, pack)));
+        }
+        if picture.is_none() {
+            shown.live = false;
+            if !shown.window {
+                screens.remove(from);
             }
-            _ => {}
+        } else if shown.arrives() {
+            let (app, from) = (app.clone(), from.to_owned());
+            tauri::async_runtime::spawn_blocking(move || open(&app, &from));
         }
     }
 
@@ -120,7 +138,10 @@ impl Phones {
     pub fn closed(&self, app: &AppHandle, label: &str) {
         let mut screens = lock(&self.screens);
         let Some(phone) = screens.keys().find(|fp| label_of(fp) == label).cloned() else { return };
-        screens.remove(&phone);
+        let live = screens.remove(&phone).is_some_and(|s| s.live);
+        if live {
+            screens.insert(phone.clone(), Shown { live, ..Default::default() });
+        }
         if let Ok(node) = app.state::<Net>().node() {
             tell(node, &phone, Message::Mirror(false));
         }
@@ -149,11 +170,12 @@ fn open(app: &AppHandle, fingerprint: &str) {
     }
     let peers = app.state::<Net>().node().map(Node::peers).unwrap_or_default();
     let Some(peer) = peers.into_iter().find(|p| p.fingerprint == fingerprint) else { return };
-    lock(&app.state::<Phones>().screens).entry(peer.fingerprint.clone()).or_default();
+    lock(&app.state::<Phones>().screens).entry(peer.fingerprint.clone()).or_default().window = true;
     let page = WebviewUrl::App(format!("screen?{fingerprint}").into());
     let window = WebviewWindowBuilder::new(app, label_of(fingerprint), page).title(&peer.name).inner_size(380.0, 860.0);
     if let Err(e) = window.build() {
         eprintln!("the window for a phone's screen did not open: {e}");
+        lock(&app.state::<Phones>().screens).remove(fingerprint);
     }
 }
 
@@ -172,7 +194,7 @@ pub async fn watch_screen(
     fingerprint: String,
     screen: Channel<InvokeResponseBody>,
 ) -> Result<(), String> {
-    lock(&phones.screens).insert(fingerprint.clone(), Some(screen));
+    lock(&phones.screens).entry(fingerprint.clone()).or_default().page = Some(screen);
     net.node()?.send(&fingerprint, &Message::Mirror(true)).await.map_err(|e| e.to_string())
 }
 
@@ -223,6 +245,17 @@ mod tests {
         add(&mut all, notice(20, 99));
         assert_eq!((all.len(), all.last().unwrap().time), (MAX_NOTICES, 99));
         assert_eq!(all.iter().filter(|n| n.key == "20").count(), 1);
+    }
+
+    #[test]
+    fn a_window_opens_once_and_not_again_after_it_was_closed() {
+        let mut shown = Shown::default();
+        assert!(shown.arrives(), "the phone started by itself");
+        shown.window = true;
+        assert!(!shown.arrives());
+        shown = Shown { live: true, ..Default::default() }; // what `closed` leaves
+        assert!(!shown.arrives(), "late pictures");
+        assert!(!Shown { window: true, ..Default::default() }.arrives(), "asked for from here");
     }
 
     #[test]
