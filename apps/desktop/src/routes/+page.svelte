@@ -275,7 +275,7 @@
           {/if}
         {/if}
         {#if "notices" in sel && sel.kind === "android" && !sel.web}
-          <Notices fingerprint={sel.fingerprint} name={sel.name} />
+          <Notices fingerprint={selected!} name={sel.name} />
         {/if}
         {#if sel !== me}
           {#if panelError}<p class="error" role="alert">{panelError}</p>{/if}

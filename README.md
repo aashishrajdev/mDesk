@@ -147,7 +147,7 @@ npm run tauri build    # make an installer
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/pair-light.png">
-  <img src="docs/images/pair-dark.png" width="100%" alt="The pairing panel, with a 6-digit code, a QR code for phones, and a field to type the code from the other computer.">
+  <img src="docs/images/pair-dark.png" width="100%" alt="The pairing panel, with a QR code for a phone to scan and a 6-digit code to type on another computer.">
 </picture>
 
 **For an Android phone,** install the app, tap **Scan to pair** and point it at the QR code under **Pair a device**. Then
