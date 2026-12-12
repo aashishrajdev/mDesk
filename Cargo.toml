@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "apps/desktop/src-tauri"]
+members = ["crates/core", "apps/desktop/src-tauri", "apps/android/rust"]
 
 # Profiles only take effect at the workspace root.
 [profile.release]

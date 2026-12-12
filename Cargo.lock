@@ -2339,6 +2339,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mdesk-android"
+version = "0.1.0"
+dependencies = [
+ "jni",
+ "mdesk-core",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "mdesk-core"
 version = "0.1.0"
 dependencies = [
