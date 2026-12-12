@@ -163,10 +163,13 @@ class ScreenService : Service() {
         private var head = ByteArray(0)
 
         override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
-            val buffer = codec.getOutputBuffer(index) ?: return
-            buffer.position(info.offset).limit(info.offset + info.size)
-            val bytes = ByteArray(info.size).also(buffer::get)
-            codec.releaseOutputBuffer(index, false)
+            val bytes = try {
+                val buffer = codec.getOutputBuffer(index) ?: return
+                buffer.position(info.offset).limit(info.offset + info.size)
+                ByteArray(info.size).also(buffer::get).also { codec.releaseOutputBuffer(index, false) }
+            } catch (_: IllegalStateException) {
+                return // the sharing ended while this picture was waiting
+            }
             if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
                 head = bytes
                 return
