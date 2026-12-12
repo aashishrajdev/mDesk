@@ -35,7 +35,7 @@ pub extern "system" fn Java_dev_mdesk_Core_start<'a>(
                 eprintln!("the app did not hear an event: {e}");
             }
         };
-        crate::start(Path::new(&dir), name, downloads.into(), Arc::new(tell))
+        crate::start(Path::new(&dir), name, downloads.into(), Arc::new(tell), |_| {})
     };
     if let Err(e) = start() {
         throw(&mut env, &*e);

@@ -240,7 +240,7 @@
           {/if}
           {#if !canType && (sel.web || ["android", "iphone", "ipad"].includes(sel.kind))}
             <p class="error">
-              To use {sel.name} as a trackpad, allow mDesk in System Settings, under Accessibility (Device Control and Data
+              To let {sel.name} move the pointer, allow mDesk in System Settings, under Accessibility (Device Control and Data
               Access on macOS 27). Is it on already? Remove it with the minus button and add it again, because macOS asks
               again after an update.
             </p>
@@ -250,6 +250,15 @@
             <Button variant="primary" disabled={sel.rtt == null} onclick={() => act("open_screen", sel.fingerprint)}>
               Show its screen
             </Button>
+          {/if}
+          {#if sel.extra}
+            <div class="setting">
+              <span>Used as an extra screen</span>
+              <Button onclick={() => act("stop_extra", sel.fingerprint)}>Stop</Button>
+            </div>
+            <p class="label">Place it in System Settings, Displays.</p>
+          {:else if me?.kind === "mac" && sel.kind === "ipad" && !sel.web && sel.rtt != null}
+            <p class="label">To use it as an extra screen, open mDesk on {sel.name} and tap Extra screen.</p>
           {/if}
           <div class="setting">
             <span>Share clipboard</span>

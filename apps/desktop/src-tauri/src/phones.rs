@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use mdesk_core::{DeviceKind, Event, Message, Node, Notice, Picture, Touch};
+use mdesk_core::{Event, Message, Node, Notice, Picture, Touch};
 use serde_json::json;
 use tauri::{
     AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder,
@@ -16,6 +16,7 @@ use tauri::{
 use tauri_plugin_notification::NotificationExt;
 
 use crate::{
+    extra::Extras,
     net::Net,
     sharing::lock,
     web::{Web, can_type},
@@ -70,9 +71,11 @@ pub fn on_event(app: &AppHandle, node: &Node, e: &Event) -> bool {
         }
         Event::Message { from, message: Message::Acts(acts) } => {
             // Computers ask for a place next to this one first. Phones are only ever paired for this.
-            if node.peers().iter().any(|p| p.fingerprint == *from && (p.kind == DeviceKind::Android || p.kind.is_ios())) {
+            if node.peers().iter().any(|p| p.fingerprint == *from && p.kind.is_handheld()) {
                 if can_type() {
-                    app.state::<std::sync::Arc<Web>>().act(acts.clone());
+                    let mut acts = acts.clone();
+                    app.state::<Extras>().place(from, &mut acts);
+                    app.state::<std::sync::Arc<Web>>().act(acts);
                 } else {
                     let mut told = lock(&phones.blocked);
                     if told.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {

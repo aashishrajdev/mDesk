@@ -7,6 +7,7 @@ use std::{
     sync::Arc,
 };
 
+use mdesk_core::Picture;
 use serde_json::{Value, json};
 
 use crate::Result;
@@ -26,7 +27,8 @@ fn c_string(text: String) -> CString {
 }
 
 /// Starts the node. Null when it runs, else why it doesn't, which goes to `mdesk_free`. `on_event`
-/// hears JSON on other threads, and has to copy it.
+/// hears JSON on other threads, and has to copy it. So does `on_picture`, with a computer's extra screen:
+/// H.264 with start codes, and null when it ends.
 ///
 /// # Safety
 /// The texts end with a zero.
@@ -37,6 +39,7 @@ pub unsafe extern "C" fn mdesk_start(
     downloads: *const c_char,
     ipad: bool,
     on_event: extern "C" fn(*const c_char),
+    on_picture: extern "C" fn(*const u8, usize, bool),
 ) -> *mut c_char {
     #[cfg(target_os = "ios")]
     mdesk_core::IPAD.store(ipad, std::sync::atomic::Ordering::Relaxed);
@@ -44,7 +47,11 @@ pub unsafe extern "C" fn mdesk_start(
     let start = || -> Result<()> {
         let (dir, name, downloads) = unsafe { (read(dir)?, read(name)?, read(downloads)?) };
         let tell = move |event: &Value| on_event(c_string(event.to_string()).as_ptr());
-        crate::start(Path::new(&dir), name, downloads.into(), Arc::new(tell))
+        let show = move |picture: Option<&Picture>| match picture {
+            Some(p) => on_picture(p.data.as_ptr(), p.data.len(), p.key),
+            None => on_picture(ptr::null(), 0, false),
+        };
+        crate::start(Path::new(&dir), name, downloads.into(), Arc::new(tell), show)
     };
     start().map_or_else(|e| c_string(e.to_string()).into_raw(), |()| ptr::null_mut())
 }
@@ -80,6 +87,7 @@ mod tests {
     use super::*;
 
     extern "C" fn ignore(_: *const c_char) {}
+    extern "C" fn blind(_: *const u8, _: usize, _: bool) {}
 
     /// The whole way in and out, the way Swift goes it.
     #[test]
@@ -96,9 +104,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mdesk-phone-{}", std::process::id()));
         let text = CString::new(dir.to_str().unwrap()).unwrap();
         unsafe {
-            assert!(mdesk_start(text.as_ptr(), c"Phone".as_ptr(), text.as_ptr(), false, ignore).is_null());
-            assert!(mdesk_start(text.as_ptr(), c"Phone".as_ptr(), text.as_ptr(), false, ignore).is_null(), "twice is fine");
-            assert!(!mdesk_start(ptr::null(), c"Phone".as_ptr(), text.as_ptr(), false, ignore).is_null(), "no folder");
+            assert!(mdesk_start(text.as_ptr(), c"Phone".as_ptr(), text.as_ptr(), false, ignore, blind).is_null());
+            assert!(mdesk_start(text.as_ptr(), c"Phone".as_ptr(), text.as_ptr(), false, ignore, blind).is_null(), "twice is fine");
+            assert!(!mdesk_start(ptr::null(), c"Phone".as_ptr(), text.as_ptr(), false, ignore, blind).is_null(), "no folder");
         }
         assert_eq!(ask("devices", "{}")["ok"]["name"], "Phone");
         let fp = "ab".repeat(32);

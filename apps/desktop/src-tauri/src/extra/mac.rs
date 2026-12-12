@@ -1,0 +1,98 @@
+//! The Rust side of mac.m.
+
+use std::{
+    ffi::{CStr, CString, c_char, c_void},
+    ptr, slice,
+};
+
+use core_graphics::geometry::CGRect;
+use mdesk_core::{Picture, Screen, ScreenSender};
+
+unsafe extern "C" {
+    fn mdesk_extra_start(
+        name: *const c_char,
+        serial: u32,
+        width: i32,
+        height: i32,
+        picture: unsafe extern "C" fn(*mut c_void, *const u8, usize, bool, u64) -> bool,
+        ended: unsafe extern "C" fn(*mut c_void),
+        to: *mut c_void,
+        why: *mut *mut c_char,
+    ) -> *mut c_void;
+    fn mdesk_extra_refresh(extra: *mut c_void);
+    fn mdesk_extra_bounds(extra: *mut c_void) -> CGRect;
+    fn mdesk_extra_stop(extra: *mut c_void);
+    fn free(text: *mut c_void);
+}
+
+/// A screen that only exists on another device. Dropping it takes it away.
+pub struct Extra {
+    handle: *mut c_void,
+    to: *mut To,
+}
+
+// mac.m works on a queue of its own, and `To` is only read.
+unsafe impl Send for Extra {}
+
+struct To {
+    screen: ScreenSender,
+    size: (u16, u16),
+    ended: Box<dyn Fn() + Send + Sync>,
+}
+
+impl Extra {
+    /// Blocks for up to a few seconds. `ended` is called when the user stops it in the menu bar, or when
+    /// the device is gone. It must not drop this.
+    pub fn start(name: &str, serial: u32, size: (u16, u16), screen: ScreenSender, ended: impl Fn() + Send + Sync + 'static) -> Result<Self, String> {
+        let name = CString::new(name.replace('\0', "")).unwrap_or_default();
+        let to = Box::into_raw(Box::new(To { screen, size, ended: Box::new(ended) }));
+        let mut why = ptr::null_mut();
+        unsafe {
+            let handle = mdesk_extra_start(name.as_ptr(), serial, size.0.into(), size.1.into(), picture, over, to.cast(), &mut why);
+            if handle.is_null() {
+                drop(Box::from_raw(to));
+                let problem = CStr::from_ptr(why).to_string_lossy().into_owned();
+                free(why.cast());
+                return Err(problem);
+            }
+            Ok(Self { handle, to })
+        }
+    }
+
+    pub fn size(&self) -> (u16, u16) {
+        unsafe { (*self.to).size }
+    }
+
+    /// Sends a key picture soon.
+    pub fn refresh(&self) {
+        unsafe { mdesk_extra_refresh(self.handle) }
+    }
+
+    /// Where it is among the other screens.
+    pub fn bounds(&self) -> Screen {
+        let at = unsafe { mdesk_extra_bounds(self.handle) };
+        Screen { x: at.origin.x, y: at.origin.y, width: at.size.width, height: at.size.height }
+    }
+}
+
+impl Drop for Extra {
+    fn drop(&mut self) {
+        unsafe {
+            mdesk_extra_stop(self.handle);
+            drop(Box::from_raw(self.to));
+        }
+    }
+}
+
+unsafe extern "C" fn picture(to: *mut c_void, data: *const u8, size: usize, key: bool, time: u64) -> bool {
+    let (to, data) = unsafe { (&*to.cast::<To>(), slice::from_raw_parts(data, size)) };
+    let (width, height) = to.size;
+    to.screen.send(Picture { width, height, key, time, data: data.to_vec() }).unwrap_or_else(|_| {
+        (to.ended)();
+        true
+    })
+}
+
+unsafe extern "C" fn over(to: *mut c_void) {
+    (unsafe { &*to.cast::<To>() }.ended)();
+}

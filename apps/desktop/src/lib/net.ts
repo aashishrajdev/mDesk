@@ -16,6 +16,8 @@ export type Peer = {
   /** A phone or tablet that uses the page: whether that is open, how many files wait there for a
       tap, and whether this computer lets it move the pointer. */
   web?: { connected: boolean; waiting: number };
+  /** Whether it is an extra screen of this computer now. */
+  extra?: boolean;
 };
 export type Notice = {
   key: string;
@@ -55,6 +57,7 @@ export function linkText(p: Peer) {
   if (p.web?.waiting) return `${files(p.web.waiting)} to save there`;
   if (p.web) return p.web.connected ? "Linked" : "Page not open";
   if (p.rtt == null) return "Not connected";
+  if (p.extra) return `${ms(p.rtt)} · extra screen`;
   return p.notices ? `${ms(p.rtt)} · ${p.notices} new` : ms(p.rtt);
 }
 

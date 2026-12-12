@@ -654,6 +654,9 @@ fn play(acts: &mpsc::Receiver<Vec<Act>>, desktop: impl Fn() -> Option<Screen>) {
                 injector.text(&text);
                 continue;
             }
+            if let Act::At(x, y) = act {
+                pointer.aim = Some((x, y, Instant::now())); // a trackpad's next move starts there
+            }
             for ev in events(act, |dx, dy| pointer.go(dx, dy, || injector.position(), &desktop)) {
                 held.update(ev);
                 injector.inject(ev);
@@ -682,6 +685,7 @@ fn events(act: Act, go: impl FnOnce(f64, f64) -> InputEvent) -> Vec<InputEvent> 
             }
             None => Vec::new(),
         },
+        Act::At(x, y) => vec![InputEvent::MouseMove { x, y, dx: 0.0, dy: 0.0 }],
         Act::Text(_) => Vec::new(),
     }
 }

@@ -1,4 +1,5 @@
-//! What only phones have: a touch screen to use as a trackpad, notifications, and a screen to mirror.
+//! What only phones have: a touch screen to use as a trackpad, notifications, and a screen, to mirror or
+//! to use as an extra one.
 
 use std::sync::{
     Arc,
@@ -24,6 +25,8 @@ pub enum Act {
     /// The same, ending with the key of a character.
     Combo(Vec<u16>, char),
     Text(String),
+    /// The pointer to this place on the extra screen, as shares of its width and height.
+    At(f64, f64),
 }
 
 /// A notification on a phone.
@@ -60,7 +63,7 @@ pub enum Touch {
     Dim(bool),
 }
 
-/// One compressed frame of a phone's screen: H.264 with start codes (Annex B).
+/// One compressed frame of a screen: H.264 with start codes (Annex B).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Picture {
     pub width: u16,
@@ -83,7 +86,7 @@ pub(crate) enum OneWay<P> {
 /// About a quarter of a second. More waiting only makes the picture older.
 const WAITING: usize = 8;
 
-/// Our screen, on its way to one computer. Dropping it ends the stream.
+/// A screen of ours, on its way to one device. Dropping it ends the stream.
 pub struct ScreenSender {
     pictures: Sender<Picture>,
     /// Pictures were left out, so the next one has to be a key picture.
@@ -111,7 +114,7 @@ impl ScreenSender {
 }
 
 impl Node {
-    /// Starts sending our screen to a connected computer.
+    /// Starts sending a screen of ours to a connected device.
     pub fn share_screen(&self, fingerprint: &str) -> Result<ScreenSender> {
         let conn = self.conn(fingerprint).ok_or(Error::NotConnected)?;
         let (pictures, mut queue): (_, Receiver<Picture>) = channel(WAITING);
@@ -122,7 +125,7 @@ impl Node {
             proto::write(&mut stream, &OneWay::<()>::Screen).await?;
             loop {
                 let picture = tokio::select! {
-                    // The computer closed the window.
+                    // The other side closed it.
                     _ = stream.stopped() => return Ok(()),
                     picture = queue.recv() => picture,
                 };
@@ -135,7 +138,7 @@ impl Node {
         Ok(ScreenSender { pictures, broken: AtomicBool::new(false) })
     }
 
-    /// Passes on a phone's screen until it ends.
+    /// Passes on a device's screen until it ends.
     pub(crate) async fn receive_screen(self, from: Arc<str>, mut stream: RecvStream) {
         while let Ok(picture) = proto::read_max::<Picture>(&mut stream, 4 << 20).await {
             self.emit(Event::Picture { from: from.to_string(), picture: Some(picture) });
@@ -200,7 +203,9 @@ mod tests {
         };
         for message in [
             Message::Notice(notice),
-            Message::Acts(vec![Act::Move(1.0, -2.5), Act::Combo(vec![29], 'c')]),
+            Message::Acts(vec![Act::Move(1.0, -2.5), Act::Combo(vec![29], 'c'), Act::At(0.5, 1.0)]),
+            Message::Extend(Some((2360, 1640))),
+            Message::NoScreen("Not allowed".into()),
             Message::Touch(Touch::Stroke(vec![(0.5, 0.5), (0.5, 0.1)], 200)),
             Message::Touch(Touch::Dim(true)),
             Message::Answer { key: "0|chat|1".into(), text: Some("Yes!".into()) },

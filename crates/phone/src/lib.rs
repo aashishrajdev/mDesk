@@ -16,7 +16,7 @@ use std::{
 };
 
 use mdesk_core::{
-    Act, Clip, DEFAULT_PORT, Event, Input, InputEvent, Message, Node, Notice, PROTOCOL_VERSION, Screen, ScreenSender,
+    Act, Clip, DEFAULT_PORT, Event, Input, InputEvent, Message, Node, Notice, PROTOCOL_VERSION, Picture, Screen, ScreenSender,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -38,8 +38,15 @@ fn core() -> MutexGuard<'static, Option<Core>> {
     CORE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Does nothing when it already runs. `tell` hears events, on a few threads.
-fn start(dir: &Path, name: String, downloads: PathBuf, tell: Arc<dyn Fn(&Value) + Send + Sync>) -> Result<()> {
+/// Does nothing when it already runs. `tell` hears events, on a few threads. `show` gets the pictures of a
+/// computer's extra screen, and None when they end.
+fn start(
+    dir: &Path,
+    name: String,
+    downloads: PathBuf,
+    tell: Arc<dyn Fn(&Value) + Send + Sync>,
+    show: impl Fn(Option<&Picture>) + Send + 'static,
+) -> Result<()> {
     let mut core = core();
     if core.is_some() {
         return Ok(());
@@ -60,7 +67,9 @@ fn start(dir: &Path, name: String, downloads: PathBuf, tell: Arc<dyn Fn(&Value) 
     });
     runtime.spawn(async move {
         while let Some(event) = events.recv().await {
-            if let Some(json) = event_json(event) {
+            if let Event::Picture { picture, .. } = &event {
+                show(picture.as_ref());
+            } else if let Some(json) = event_json(event) {
                 tell(&json);
             }
         }
@@ -180,6 +189,11 @@ async fn run(node: &Node, name: &str, command: &str, args: Args) -> Result<Value
             *SCREEN.lock().unwrap_or_else(PoisonError::into_inner) = None;
             Ok(Value::Null)
         }
+        // Again for a key picture. Without a size it stops.
+        "extend" => {
+            let size = (args.width > 0.0).then_some((args.width as u16, args.height as u16));
+            Ok(json!(node.send(&args.fingerprint, &Message::Extend(size)).await?))
+        }
         "wantText" => Ok(json!(node.send(&args.fingerprint, &Message::WantClipboard).await?)),
         // What to say about this device on mDNS, where the app does that.
         "service" => Ok(json!({ "port": node.port(), "txt": HashMap::from(node.txt()) })),
@@ -214,6 +228,7 @@ fn event_json(event: Event) -> Option<Value> {
         Event::Message { from, message: Message::Clipboard(Clip::Text(text)) } => {
             json!({ "type": "text", "fingerprint": from, "text": text })
         }
+        Event::Message { from, message: Message::NoScreen(why) } => json!({ "type": "noScreen", "fingerprint": from, "why": why }),
         Event::Message { from, message: Message::Blocked } => json!({ "type": "blocked", "fingerprint": from }),
         Event::Message { from, message: Message::Answer { key, text } } => {
             json!({ "type": "answer", "fingerprint": from, "key": key, "text": text })
@@ -248,12 +263,13 @@ mod tests {
     #[test]
     fn reads_what_kotlin_sends() {
         let args: Args = serde_json::from_str(
-            r#"{"fingerprint":"f","acts":[{"move":[1.5,-2]},{"down":"Left"},{"keys":[29,46]},{"combo":[[125],"c"]},{"text":"é"}],
+            r#"{"fingerprint":"f","acts":[{"move":[1.5,-2]},{"down":"Left"},{"keys":[29,46]},{"combo":[[125],"c"]},{"text":"é"},{"at":[0.5,1]}],
                 "notice":{"key":"k","app":"Chat","title":"Ana","text":"Hi","time":5,"reply":true,"fresh":false,"icon":[137,80]}}"#,
         )
         .unwrap();
         assert_eq!(args.acts[0], Act::Move(1.5, -2.0));
         assert_eq!(args.acts[3], Act::Combo(vec![125], 'c'));
+        assert_eq!(args.acts[5], Act::At(0.5, 1.0));
         assert_eq!(args.notice.unwrap().icon, [137, 80]);
     }
 

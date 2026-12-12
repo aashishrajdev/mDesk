@@ -3,6 +3,8 @@ import SwiftUI
 /// What a finger did, in the core's words.
 enum Act: Equatable {
     case move(Double, Double), scroll(Int, Int), down(String), up(String), keys([Int]), combo([Int], String), text(String)
+    /// A place on the computer's extra screen, as shares of its width and height.
+    case at(Double, Double)
 
     var json: [String: Any] {
         switch self {
@@ -13,6 +15,7 @@ enum Act: Equatable {
         case .keys(let codes): ["keys": codes]
         case .combo(let codes, let letter): ["combo": [codes, letter] as [Any]]
         case .text(let text): ["text": text]
+        case .at(let x, let y): ["at": [x, y]]
         }
     }
 
@@ -22,12 +25,13 @@ enum Act: Equatable {
         case (.move(let x, let y), .move(let dx, let dy)): acts[acts.count - 1] = .move(x + dx, y + dy)
         case (.scroll(let x, let y), .scroll(let dx, let dy)): acts[acts.count - 1] = .scroll(x + dx, y + dy)
         case (.text(let a), .text(let b)): acts[acts.count - 1] = .text(a + b)
+        case (.at, .at): acts[acts.count - 1] = act
         default: acts.append(act)
         }
     }
 }
 
-private let ctrl = 29, alt = 56, meta = 125, backspace = 14, enter = 28
+let ctrl = 29, alt = 56, meta = 125, backspace = 14, enter = 28
 
 /// This device as a trackpad and keyboard for a computer.
 struct Pad: View {
@@ -155,7 +159,7 @@ struct Pad: View {
 }
 
 /// Opens the screen keyboard and passes on every key, without keeping any text.
-private struct Keyboard: UIViewRepresentable {
+struct Keyboard: UIViewRepresentable {
     @Binding var on: Bool
     let label: String
     let text: (String) -> Void
@@ -171,7 +175,9 @@ private struct Keyboard: UIViewRepresentable {
 
     func updateUIView(_ keys: Keys, context: Context) {
         (keys.changed, keys.text, keys.backspace, keys.accessibilityLabel) = ({ on = $0 }, text, backspace, label)
-        if !on, keys.isFirstResponder { DispatchQueue.main.async { _ = keys.resignFirstResponder() } }
+        if on != keys.isFirstResponder {
+            DispatchQueue.main.async { _ = on ? keys.becomeFirstResponder() : keys.resignFirstResponder() }
+        }
     }
 
     // shortcut: no UITextInput, so keyboards that compose letters (Chinese, Japanese) may not work; add it when someone types in them.

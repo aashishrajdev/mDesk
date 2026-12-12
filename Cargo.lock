@@ -2508,6 +2508,7 @@ dependencies = [
  "arboard",
  "ashpd",
  "bytes",
+ "cc",
  "clipboard-master",
  "core-foundation",
  "core-graphics",

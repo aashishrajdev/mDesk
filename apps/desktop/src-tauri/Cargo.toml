@@ -11,6 +11,7 @@ name = "mdesk_lib"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+cc = "1"
 
 [dependencies]
 mdesk-core = { path = "../../../crates/core" }

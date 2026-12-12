@@ -40,6 +40,11 @@ impl DeviceKind {
         matches!(self, Self::Iphone | Self::Ipad)
     }
 
+    /// Phones and tablets: what a person holds next to a computer.
+    pub fn is_handheld(self) -> bool {
+        self == Self::Android || self.is_ios()
+    }
+
     pub(crate) fn this() -> Self {
         #[cfg(target_os = "ios")]
         return if IPAD.load(Relaxed) { Self::Ipad } else { Self::Iphone };
@@ -101,6 +106,11 @@ pub enum Message {
     Touch(Touch),
     /// iPhone or iPad to computer: send what you copied last. It heard nothing while it was closed.
     WantClipboard,
+    /// Phone or tablet to computer: use me as an extra screen, this many pixels wide and high. The same
+    /// again asks for a key picture. None stops it.
+    Extend(Option<(u16, u16)>),
+    /// Computer to phone or tablet: why it has no screen for it.
+    NoScreen(String),
 }
 
 pub(crate) async fn write<T: Serialize>(send: &mut SendStream, msg: &T) -> Result<()> {

@@ -46,6 +46,10 @@ private func checks() {
     for act in [Act.move(1, 2), .move(3, -1), .down("Left"), .move(1, 1), .scroll(0, 2), .scroll(1, 2), .text("a"), .text("b")] {
         Act.add(act, to: &acts)
     }
-    assert(acts == [.move(4, 1), .down("Left"), .move(1, 1), .scroll(1, 4), .text("ab")])
+    acts += [.at(0, 0)]
+    Act.add(.at(0.5, 1), to: &acts)
+    assert(acts == [.move(4, 1), .down("Left"), .move(1, 1), .scroll(1, 4), .text("ab"), .at(0.5, 1)])
+    let video: [UInt8] = [0, 0, 0, 1, 0x67, 1, 0, 0, 0, 1, 0x68, 2, 0, 0, 1, 0x65, 0, 0, 3, 1]
+    assert(video.withUnsafeBufferPointer { Player.units($0).map(Array.init) } == [[0x67, 1], [0x68, 2], [0x65, 0, 0, 3, 1]])
 }
 #endif

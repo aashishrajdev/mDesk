@@ -92,6 +92,9 @@ The [iPhone and iPad app](#get-mdesk) pairs by scanning a code, and links again 
 - **Copied text** goes both ways with a tap. What you copy on the computer while mDesk is open on the phone is ready to
   paste by itself.
 - **On an iPad** the trackpad sits next to everything else.
+- **An iPad is an extra screen for a Mac.** Tap **Extra screen**, then drag windows over. It's as sharp as the iPad,
+  upright or sideways, and you can touch it: one finger clicks and drags, two scroll, and holding still is a right
+  click. The logo in the corner has the keyboard, and the way out.
 
 iOS pauses apps you leave, so mDesk is linked only while it's open. It also lets no app read other apps' notifications
 or move a pointer, so those stay with Android.
@@ -201,6 +204,11 @@ computer and choose its place under **Share mouse and keyboard**.
 
 **For the iPhone or iPad app,** open it, allow the camera and the local network, and scan the same code.
 
+**For the extra screen,** your Mac needs macOS 12.3 or newer. The first time, allow mDesk in System Settings, under
+**Privacy & Security**: **Screen & System Audio Recording** for the picture, and **Accessibility** for touches. Then quit
+mDesk and open it again. Where the new screen sits next to the others is under **Displays**. mDesk only ever sends that
+screen, never what's on your other ones.
+
 **Without the app:**
 
 1. Click **Pair a device** on the computer, and scan the QR code with the phone's camera.
@@ -267,7 +275,8 @@ The look is described in [docs/design.md](docs/design.md).
 | iPhone and iPad app: files, copied text, trackpad | Built, tested in the simulator only |
 | Its share button and its screen on the computer | Planned |
 | Texts and calls on the computer | Planned |
-| Screens: use another device's screen, or make it an extra monitor | Planned |
+| The iPad as an extra touch screen for a Mac | Built, tested in the simulator only |
+| The same with iPhone, Android, Windows and Linux | **Next** |
 | Sound, camera and microphone between devices | Planned |
 
 The full plan is in [tasks/plan.md](tasks/plan.md), and the details of every step in [tasks/todo.md](tasks/todo.md).

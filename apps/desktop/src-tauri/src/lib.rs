@@ -1,4 +1,5 @@
 mod clipboard;
+mod extra;
 mod input;
 mod net;
 mod phones;
@@ -38,6 +39,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             core_version,
             clipboard::share_clipboard,
+            extra::stop_extra,
             input::input_permissions,
             input::input_test_start,
             input::input_test_stop,

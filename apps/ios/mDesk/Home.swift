@@ -52,6 +52,9 @@ struct Home: View {
             }
         }
         .foregroundStyle(Color.ink).tint(.signal).background(Color.bg)
+        .fullScreenCover(isPresented: Binding { desk.extending != nil } set: { if !$0 { desk.extending = nil } }) {
+            if let device = computers.first(where: { $0.fingerprint == desk.extending }) { ExtraScreen(device: device) }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
         .onChange(of: desk.paired) {
@@ -173,11 +176,17 @@ private struct Overview: View {
         Flow(from: here, to: device.name) {
             Copied(device: device)
             Divide()
-            link("Photos and files", "In other apps, Share then mDesk sends one at a time", .files)
+            link("Photos and files", "In other apps, Share then mDesk sends one at a time") { open(.files) }
             Divide()
-            link("Trackpad and keyboard", "Move the pointer and type from here", .pad)
+            link("Trackpad and keyboard", "Move the pointer and type from here") { open(.pad) }
         }
         Flow(from: device.name, to: here) {
+            // shortcut: Windows and Linux can't add a screen yet, and an iPhone can't turn sideways here: Task 33.
+            if device.kind == "mac", UIDevice.current.userInterfaceIdiom == .pad {
+                link("Extra screen", "Drag windows over from \(device.name), and touch them here") { Desk.shared.extending = device.fingerprint }
+                    .disabled(!device.linked)
+                Divide()
+            }
             Line(name: "Copied text", detail: "Ready to paste here by itself while mDesk is open") {
                 Toggle("Copied text from \(device.name)", isOn: $takesCopies).labelsHidden().toggleStyle(Segmented())
             }
@@ -193,8 +202,8 @@ private struct Overview: View {
         .buttonStyle(.quiet)
     }
 
-    private func link(_ name: String, _ detail: String, _ tab: Tab) -> some View {
-        Button { open(tab) } label: {
+    private func link(_ name: String, _ detail: String, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) {
             Line(name: name, detail: detail) { Readout("Open", color: .signal).accessibilityHidden(true) }.contentShape(.rect)
         }
         .buttonStyle(.plain)

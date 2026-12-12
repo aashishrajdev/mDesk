@@ -57,7 +57,7 @@ pub enum Event {
     /// A file transfer moved: once at the start (`done` = 0), then at most every 100 ms.
     /// `incoming` is a file we receive; its `name` is then the sanitized one.
     TransferProgress { id: u64, peer: String, name: String, incoming: bool, done: u64, total: u64 },
-    /// A phone's screen, frame by frame. None ends it.
+    /// Another device's screen, frame by frame. None ends it.
     Picture { from: String, picture: Option<Picture> },
     /// A file transfer ended. `Ok` holds the file's path: where it was saved, when incoming.
     TransferEnded { id: u64, result: Result<PathBuf, String> },

@@ -49,6 +49,13 @@ final class Desk {
     /// Computers whose system doesn't let mDesk click and type yet.
     private(set) var blocked: Set<String> = []
 
+    /// The computer that this device is an extra screen for.
+    var extending: String?
+    /// How many pixels its picture has. Nil until there is one.
+    var picture: CGSize?
+    /// Why there is none.
+    var refused: String?
+
     @ObservationIgnored private var outdated: Set<String> = []
     @ObservationIgnored private var nearby: Nearby?
     @ObservationIgnored private var unblock: Task<Void, Never>?
@@ -105,6 +112,7 @@ final class Desk {
         }
         copies.keys.forEach(sent)
         blocked = []
+        picture = nil
     }
 
     /// Keeps going for as long as iOS allows, which is about half a minute, while files are on their way.
@@ -138,8 +146,8 @@ final class Desk {
         name = json["name"] as? String ?? name
         let new = list(json["peers"], paired: true) + list(json["nearby"], paired: false)
         if new != devices { devices = new }
-        // Files stop when the screen goes dark.
-        UIApplication.shared.isIdleTimerDisabled = transfers.contains { !$0.ended }
+        // Files stop when the screen goes dark, and so does a screen.
+        UIApplication.shared.isIdleTimerDisabled = extending != nil || transfers.contains { !$0.ended }
     }
 
     private func list(_ json: Any?, paired: Bool) -> [Device] {
@@ -164,9 +172,14 @@ final class Desk {
             copied = from.name
             return
         case "blocked": return blocked(fingerprint)
+        case "noScreen":
+            if fingerprint == extending { refused = e["why"] as? String }
+            return
         case "outdated": outdated.insert(fingerprint)
         case "connected": outdated.remove(fingerprint)
-        case "unpaired": UserDefaults.standard.removeObject(forKey: "clipboard:\(fingerprint)")
+        case "unpaired":
+            UserDefaults.standard.removeObject(forKey: "clipboard:\(fingerprint)")
+            if fingerprint == extending { extending = nil }
         case "paired": paired = fingerprint
         default: break
         }
@@ -213,6 +226,14 @@ final class Desk {
     func wantText(_ device: Device) async throws {
         copied = nil
         try await Core.ask("wantText", ["fingerprint": device.fingerprint])
+    }
+
+    /// Asks a computer for an extra screen of this many pixels. Again for a whole picture, nil to stop.
+    func extend(_ device: Device, _ size: CGSize?) async {
+        let size = size ?? .zero
+        do {
+            try await Core.ask("extend", ["fingerprint": device.fingerprint, "width": size.width, "height": size.height])
+        } catch {} // Not connected: it has none by now, and gets asked again.
     }
 
     // MARK: Files

@@ -577,27 +577,32 @@ device decodes it in hardware and sends touches back as places on that screen. I
 
 **Acceptance criteria:**
 - [ ] The Mac's screen shows up on the iPad within 1 s, at 60 pictures a second and ≤ 100 ms behind on Wi-Fi 5
-- [ ] A tap clicks where the finger is, a drag drags, two fingers scroll, a long press right-clicks
+      *(In the simulator on the same Mac: 58 pictures a second, 13 ms from the encoder to the app. It shows up after
+      about 1 s, and after 2 to 6 s the first time that mDesk does it. Not measured on a real iPad over Wi-Fi.)*
+- [x] A tap clicks where the finger is, a drag drags, two fingers scroll, a long press right-clicks *(In the simulator:
+      the Mac hears the right places. Not tried with a real pointer.)*
 - [ ] The same on an iPhone and on Android, and from Windows and Linux
-- [ ] The computer shows that its screen is being watched, and one click stops it
+- [x] The computer shows that its screen is being watched, and one click stops it
 
 **Verification:** core test for the stream; a measured delay; manual on real devices.
 **Dependencies:** 14, 22, 49
-**Files:** `crates/core/src/{proto.rs,session.rs}`, `apps/desktop/src-tauri/src/screen/`, `apps/ios/`, `apps/android/`
+**Files:** `crates/core/src/{proto.rs,phone.rs}`, `apps/desktop/src-tauri/src/extra/`, `apps/ios/`, `apps/android/`
 **Scope:** L per system: Mac, then Windows, then Linux
 
 ### Task 33: That screen as an extra monitor
 **Description:** The computer gets a second screen of the device's own size, and Task 32 shows that one.
 
 **Acceptance criteria:**
-- [ ] macOS: windows can be dragged onto the iPad, and it looks sharp *(the second screen itself works on 27.0)*
+- [x] macOS: windows can be dragged onto the iPad, and it looks sharp *(checked on 27.0 with the simulator, upright and
+      sideways, with a window that a program put there; not yet dragged by hand)*
 - [ ] Windows: the same, with the Virtual Display Driver. mDesk asks before it installs it
 - [ ] Linux: the same on GNOME and KDE with Wayland. On X11, only the screen that is already there
-- [ ] When the link drops, the extra screen goes away and its windows come back
+- [x] When the link drops, the extra screen goes away and its windows come back. It returns with the link
+      *(2 s after it, in the simulator)*
 
 **Verification:** Manual on each system.
 **Dependencies:** 32
-**Files:** `apps/desktop/src-tauri/src/screen/`
+**Files:** `apps/desktop/src-tauri/src/extra/`
 **Scope:** L
 
 ### Task 51: An iPhone's or iPad's notifications on the computer
