@@ -364,6 +364,8 @@ impl Drop for Injector {
         for ev in self.held.release_all() {
             self.inject(ev);
         }
+        // The server may skip what it hasn't read when a connection closes, so wait for an answer first.
+        let _ = self.position();
     }
 }
 
