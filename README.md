@@ -141,9 +141,13 @@ in the pairing panel.
 
 ## How it works
 
-Computers announce themselves on the local network (mDNS) and keep one QUIC connection to each paired
-device. Mouse moves go as small unordered packets, so a lost one never holds up the next. Clicks, keys, the
-clipboard and files go on reliable streams, with input ahead of everything else.
+1. **They find each other.** Every device running mDesk says "I'm here" on your own network.
+2. **They connect directly.** Paired devices open one encrypted link, with nothing in between.
+3. **Your mouse goes first.** Moves, clicks and keys skip ahead of files and the clipboard, so a big file
+   shouldn't slow your pointer down.
+
+<sub>For the technically curious: mDNS to find devices, and one QUIC connection per pair. Mouse moves are
+datagrams, everything else uses reliable streams.</sub>
 
 | Part | Made with |
 | --- | --- |
