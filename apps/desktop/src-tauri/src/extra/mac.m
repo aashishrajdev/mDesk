@@ -7,6 +7,10 @@
 #import <VideoToolbox/VideoToolbox.h>
 #import <stdatomic.h>
 
+// Only mdesk_extra_start checks for macOS 12.3: the rest needs what it made. And not with @available, whose
+// runtime part Rust doesn't link.
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+
 // macOS has no public way to add a screen. Every app that does it uses these.
 @interface CGVirtualDisplayMode : NSObject
 - (instancetype)initWithWidth:(uint32_t)width height:(uint32_t)height refreshRate:(double)rate;
@@ -33,7 +37,6 @@ typedef void (*OnEnd)(void *to);
 
 static const double RATE = 60; // shortcut: an iPad Pro can show 120; raise it when someone asks.
 
-API_AVAILABLE(macos(12.3))
 @interface Extra : NSObject <SCStreamOutput, SCStreamDelegate> {
   @public
     void *to;
@@ -123,7 +126,6 @@ API_AVAILABLE(macos(12.3))
 
 @end
 
-API_AVAILABLE(macos(12.3))
 static SCDisplay *find(CGDirectDisplayID id, NSError **error) {
     // It takes a moment until a new screen is known everywhere.
     for (int i = 0; i < 40; i++) {
@@ -163,7 +165,6 @@ static void sharpen(CGDirectDisplayID screen, size_t width, size_t height) {
     }
 }
 
-API_AVAILABLE(macos(12.3))
 static NSString *begin(Extra *e, NSString *name, uint32_t serial, int32_t width, int32_t height) {
     Class Descriptor = NSClassFromString(@"CGVirtualDisplayDescriptor"), Settings = NSClassFromString(@"CGVirtualDisplaySettings");
     Class Mode = NSClassFromString(@"CGVirtualDisplayMode"), Display = NSClassFromString(@"CGVirtualDisplay");
@@ -232,7 +233,6 @@ static NSString *begin(Extra *e, NSString *name, uint32_t serial, int32_t width,
     return failed.localizedDescription;
 }
 
-API_AVAILABLE(macos(12.3))
 static void end(Extra *e) {
     if (e->stream) {
         dispatch_semaphore_t done = dispatch_semaphore_create(0);
@@ -261,7 +261,7 @@ void *mdesk_extra_start(
 ) {
     @autoreleasepool {
         NSString *problem = @"An extra screen needs macOS 12.3 or newer.";
-        if (@available(macOS 12.3, *)) {
+        if (NSClassFromString(@"SCStream")) {
             if (CGPreflightScreenCaptureAccess()) {
                 Extra *e = [Extra new];
                 e->to = to;
@@ -284,24 +284,21 @@ void *mdesk_extra_start(
 
 /// Sends a key picture soon, even when nothing changes.
 void mdesk_extra_refresh(void *extra) {
-    if (@available(macOS 12.3, *)) {
-        Extra *e = (__bridge Extra *)extra;
-        dispatch_async(e->queue, ^{
-            atomic_store(&e->wantsKey, true);
-            [e encode];
-        });
-    }
+    Extra *e = (__bridge Extra *)extra;
+    dispatch_async(e->queue, ^{
+        atomic_store(&e->wantsKey, true);
+        [e encode];
+    });
 }
 
 /// Where it is among the other screens, in points.
 CGRect mdesk_extra_bounds(void *extra) {
-    if (@available(macOS 12.3, *)) return CGDisplayBounds(((__bridge Extra *)extra)->display.displayID);
-    return CGRectNull;
+    return CGDisplayBounds(((__bridge Extra *)extra)->display.displayID);
 }
 
 /// Nothing is called any more once this returns.
 void mdesk_extra_stop(void *extra) {
     @autoreleasepool {
-        if (@available(macOS 12.3, *)) end((Extra *)CFBridgingRelease(extra));
+        end((Extra *)CFBridgingRelease(extra));
     }
 }
