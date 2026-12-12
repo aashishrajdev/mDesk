@@ -258,11 +258,32 @@ moving the mouse.
 
 ---
 
-## Phase 3: Android joins
+## Phase 3: Phones and tablets join
+
+### Task 30: mDesk in a phone's browser
+**Description:** The computer serves a small page on the local network. A phone or tablet opens it by
+scanning a QR code in the **Pair a device** panel. Nothing to install: works on iPhone, iPad and Android.
+- Send files and text to the computer, and get them from it
+- Use the screen as a trackpad and keyboard for the computer
+- The device shows up on the desk like any other, and can be removed there
+
+**Acceptance criteria:**
+- [ ] An iPhone, an iPad and an Android phone open the page from the QR code and stay paired after a reload
+- [ ] Someone else on the same Wi-Fi can't read what is sent, or use the page without the code
+- [ ] Three wrong codes lock it for 60 seconds, like pairing between computers
+- [ ] The page works with one hand on a phone, and uses the space on a tablet
+
+**First step:** find out how Safari treats the computer's own certificate. The page can type on the
+computer, so it must not run unencrypted.
+**Verification:** tests for pairing and refusal; a browser test of the page; manual on real phones.
+**Dependencies:** 6, 9, 14
+**Scope:** L
+
 
 ### Task 15: Android shell (Rust core via UniFFI, always-on service, pairing)
 **Description:**
-- A Kotlin and Jetpack Compose app (Android 10+) styled with the Task 4 design.
+- A Kotlin and Jetpack Compose app (Android 10+) for phones and tablets, styled with the Task 4 design.
+  Tablets get two columns, and hide texts and calls when they have no SIM.
 - `mdesk-core` is built with `cargo-ndk` and called through UniFFI bindings.
 - A foreground service (type `connectedDevice`) keeps the link alive.
 - A multicast lock makes mDNS work on Android.
@@ -448,7 +469,7 @@ them. Stop capturing when the panel is hidden or minimized.
 
 ---
 
-## Phase 6: Polish and proof
+## Phase 10: Polish and proof
 
 ### Task 26: Works without shared Wi-Fi
 **Description:** Check that pairing and every feature work when the computer joins the phone's

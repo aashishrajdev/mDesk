@@ -13,7 +13,7 @@
   <img alt="macOS" src="https://img.shields.io/badge/macOS-Apple%20silicon%20%7C%20Intel-ff5a1f?labelColor=0b0c0e">
   <img alt="Windows" src="https://img.shields.io/badge/Windows-x64-ff5a1f?labelColor=0b0c0e">
   <img alt="Linux" src="https://img.shields.io/badge/Linux-X11%20%7C%20Wayland-ff5a1f?labelColor=0b0c0e">
-  <img alt="Android is planned" src="https://img.shields.io/badge/Android-planned-5c6068?labelColor=0b0c0e">
+  <img alt="Phones and tablets are planned" src="https://img.shields.io/badge/phones%20%26%20tablets-planned-5c6068?labelColor=0b0c0e">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-5c6068?labelColor=0b0c0e"></a>
 </p>
 
@@ -66,10 +66,12 @@ Copy on one computer, paste on the other. Text and images both work. Each device
 Drag files onto a device on your desk, or pick them with the **Send files** button. You see the progress, you can
 cancel, and each file is checked on arrival before it shows up in `Downloads/mDesk`.
 
-### Your phone, next
+### Your phone and tablet, next
 
-An Android app is planned: clipboard and files first, then notifications, texts and calls, then the
-phone's screen on your computer.
+- **iPhone, iPad and Android, with nothing to install:** scan a code and mDesk opens in the browser, to
+  swap files and text and to use the phone as a trackpad.
+- **An Android app for phones and tablets:** clipboard and files, then notifications, texts and calls, then
+  the phone's screen on your computer.
 
 ## Get mDesk
 
@@ -165,9 +167,10 @@ The look is described in [docs/design.md](docs/design.md).
 | Send files, with progress and cancel | Built |
 | Share one mouse and keyboard across Mac, Windows and Linux | Built |
 | Test it all on real desks | **Next** |
-| Android: clipboard and files | Planned |
-| Android: notifications, texts and calls | Planned |
-| Android: the phone's screen on your computer | Planned |
+| iPhone, iPad and Android in the browser: files, text, trackpad | Planned |
+| Android app: clipboard, files, notifications, texts and calls | Planned |
+| Screens: use another device's screen, or make it an extra monitor | Planned |
+| Sound, camera and microphone between devices | Planned |
 
 The full plan is in [tasks/plan.md](tasks/plan.md), and the details of every step in [tasks/todo.md](tasks/todo.md).
 
