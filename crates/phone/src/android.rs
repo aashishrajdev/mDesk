@@ -80,8 +80,9 @@ pub extern "system" fn Java_dev_mdesk_Core_call<'a>(
     })
 }
 
-/// `Core.picture(data, width, height, key, time)`: sends a frame of this screen. Returns 1 when it is
-/// on its way, 0 when a key picture is needed next, and -1 when nobody watches any more.
+/// `Core.picture(data, width, height, key, time)`: sends a frame of this screen. Returns the
+/// quality that the link takes now, in percent, 0 when a key picture is needed next, and -1 when nobody watches
+/// any more.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_mdesk_Core_picture<'a>(
     env: JNIEnv<'a>,
@@ -95,7 +96,7 @@ pub extern "system" fn Java_dev_mdesk_Core_picture<'a>(
     let screen = SCREEN.lock().unwrap_or_else(PoisonError::into_inner);
     let (Some(screen), Ok(data)) = (&*screen, env.convert_byte_array(&data)) else { return -1 };
     let picture = Picture { width: width as u16, height: height as u16, key: key != 0, time: time as u64, data };
-    screen.send(picture).map_or(-1, jint::from)
+    screen.send(picture).map_or(-1, |sent| if sent { screen.percent().into() } else { 0 })
 }
 
 /// `Core.sound(data)`: sends what this phone plays. False when nobody hears it any more.

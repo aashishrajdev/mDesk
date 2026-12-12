@@ -16,7 +16,7 @@ unsafe extern "C" {
         width: i32,
         height: i32,
         rate: i32,
-        picture: unsafe extern "C" fn(*mut c_void, *const u8, usize, bool, u64) -> bool,
+        picture: unsafe extern "C" fn(*mut c_void, *const u8, usize, bool, u64) -> i32,
         ended: unsafe extern "C" fn(*mut c_void),
         sound: unsafe extern "C" fn(*mut c_void, *const u8, usize),
         to: *mut c_void,
@@ -113,13 +113,17 @@ impl Drop for Extra {
     }
 }
 
-unsafe extern "C" fn picture(to: *mut c_void, data: *const u8, size: usize, key: bool, time: u64) -> bool {
+unsafe extern "C" fn picture(to: *mut c_void, data: *const u8, size: usize, key: bool, time: u64) -> i32 {
     let (to, data) = unsafe { (&*to.cast::<To>(), slice::from_raw_parts(data, size)) };
     let (width, height) = to.size;
-    to.screen.send(Picture { width, height, key, time, data: data.to_vec() }).unwrap_or_else(|_| {
-        (to.ended)();
-        true
-    })
+    match to.screen.send(Picture { width, height, key, time, data: data.to_vec() }) {
+        Ok(true) => to.screen.percent().into(),
+        Ok(false) => 0,
+        Err(_) => {
+            (to.ended)();
+            100
+        }
+    }
 }
 
 unsafe extern "C" fn sound(to: *mut c_void, data: *const u8, size: usize) {

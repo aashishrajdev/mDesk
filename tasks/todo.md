@@ -493,7 +493,8 @@ keys and shortcuts.
 them. Stop capturing when the panel is hidden or minimized.
 
 **Acceptance criteria:**
-- [ ] During a 1 GB transfer the stream stays live (lower quality, no growing delay)
+- [ ] During a 1 GB transfer the stream stays live (lower quality, no growing delay) *(the quality follows the link
+      since Task 54; not tried during a transfer)*
 - [ ] When the panel is hidden, the phone's encoder stops within 1 s
 
 **Verification:** Manual and Android battery stats.
@@ -648,7 +649,13 @@ Extra screens run at the device's own rate.
 - [x] At least 128 ticks a second in use, at most 256 *(measured on one Mac: 128 to 129, and for a mouse with 1,000 moves
       a second one every 3.9 ms, 3.0 to 5.0)*
 - [x] An idle link is silent *(test)*
-- [x] The Mac draws and encodes more than 60 pictures a second for a 120 Hz device *(97 to 102, at most 11.7 ms apart)*
+- [x] The Mac draws and encodes more than 60 pictures a second for a 120 Hz device *(97 to 102, at most 11.7 ms apart,
+      while a part of it moves. About 75 while all of a 2360 x 1640 screen moves: an M3's limit with one picture at a
+      time)*
+- [x] A picture doesn't wait for older ones *(one at a time in the Mac's encoder: 10 ms from shown to encoded while all
+      of it moves, before 75 ms)*
+- [x] On weak Wi-Fi the picture gets simpler instead of late *(test with a made-up link of 16 Mbit/s for pictures that
+      need 24: all 300 arrive, about 24 ms old; before 128 of 300, 732 ms old)*
 - [ ] Less than 10 ms there and back on 5 GHz Wi-Fi, measured on real devices, before and after
 - [ ] A USB cable as a second way
 

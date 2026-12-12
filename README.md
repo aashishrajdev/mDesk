@@ -260,7 +260,8 @@ iPhone or iPad it just tells you.
    shouldn't slow your pointer down.
 4. **Fast in use, asleep otherwise.** While you move or touch something, devices talk 128 to 256 times a second, and
    an extra screen draws as often as the device can, up to 120 times a second. Three seconds later the link is
-   silent again. A phone in battery saver gets 60 pictures a second.
+   silent again. A phone in battery saver gets 60 pictures a second. When Wi-Fi gets weak, the picture gets
+   simpler instead of late.
 
 <sub>For the technically curious: mDNS to find devices, and one QUIC connection per pair. Mouse moves are
 datagrams, everything else uses reliable streams.</sub>

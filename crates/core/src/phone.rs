@@ -1,12 +1,15 @@
 //! What only phones have: a touch screen to use as a trackpad, notifications, and a screen, to mirror or
 //! to use as an extra one.
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering::Relaxed},
+use std::{
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
+    time::{Duration, Instant},
 };
 
-use quinn::RecvStream;
+use quinn::{Connection, RecvStream};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::{Receiver, Sender, channel, error::TrySendError};
 
@@ -84,7 +87,7 @@ pub(crate) enum OneWay<P> {
     Sound,
 }
 
-/// About a quarter of a second. More waiting only makes the picture older.
+/// Enough for what comes while a key picture is on its way. More would only make pictures older.
 const WAITING: usize = 8;
 
 /// A screen of ours, on its way to one device. Dropping it ends the stream.
@@ -92,11 +95,46 @@ pub struct ScreenSender {
     pictures: Sender<Picture>,
     /// Pictures were left out, so the next one has to be a key picture.
     broken: AtomicBool,
+    conn: Connection,
+    pace: Mutex<Pace>,
+}
+
+/// How much of the full quality the link takes. Packets that wait in a router are answered late, and that shows
+/// long before any get lost.
+struct Pace {
+    share: f32,
+    quickest: Duration,
+    next: Instant,
+}
+
+impl Pace {
+    fn new(rtt: Duration) -> Self {
+        Self { share: 1.0, quickest: rtt, next: Instant::now() }
+    }
+
+    fn update(&mut self, rtt: Duration, behind: bool, now: Instant) {
+        if now < self.next {
+            return;
+        }
+        // Creeps up, in case the way there is longer for good now.
+        self.quickest = (self.quickest + Duration::from_micros(50)).min(rtt);
+        let late = behind || rtt > self.quickest + Duration::from_millis(15);
+        self.share = if late { (self.share * 0.7).max(0.1) } else { (self.share + 0.02).min(1.0) };
+        // What is smaller now takes a moment to show.
+        self.next = now + Duration::from_millis(if late { 150 } else { 50 });
+    }
 }
 
 impl ScreenSender {
+    /// The quality that the link takes now, in percent of the full bit rate.
+    pub fn percent(&self) -> u8 {
+        (self.pace.lock().unwrap().share * 100.0) as u8
+    }
+
     /// Never blocks. False asks for a key picture soon: the link was too slow for this one.
     pub fn send(&self, picture: Picture) -> Result<bool> {
+        let behind = self.pictures.capacity() + 1 < self.pictures.max_capacity();
+        self.pace.lock().unwrap().update(self.conn.rtt(), behind, Instant::now());
         if self.broken.load(Relaxed) && !picture.key {
             return Ok(false);
         }
@@ -136,7 +174,8 @@ impl Node {
     pub fn share_screen(&self, fingerprint: &str) -> Result<ScreenSender> {
         // After clicks and messages, before files.
         let pictures = self.one_way(fingerprint, OneWay::Screen, 0)?;
-        Ok(ScreenSender { pictures, broken: AtomicBool::new(false) })
+        let conn = self.conn(fingerprint).ok_or(Error::NotConnected)?;
+        Ok(ScreenSender { pictures, broken: AtomicBool::new(false), pace: Pace::new(conn.rtt()).into(), conn })
     }
 
     /// Starts sending what we play to a connected device.
@@ -185,10 +224,14 @@ impl Node {
 
 #[cfg(test)]
 mod tests {
+    use std::net::SocketAddr;
+
+    use tokio::net::UdpSocket;
+
     use super::*;
     use crate::{
         Message,
-        test_util::{next, paired},
+        test_util::{addr, next, node, paired},
     };
 
     fn picture(key: bool, time: u64) -> Picture {
@@ -222,10 +265,94 @@ mod tests {
         assert!(first.event.is_some());
     }
 
+    /// Passes packets between two nodes as slowly as weak Wi-Fi: `rate` bytes a second, and no more than 256 KB waiting.
+    async fn weak_wifi(to: SocketAddr, rate: f64) -> SocketAddr {
+        let (near, far) = (UdpSocket::bind("127.0.0.1:0").await.unwrap(), UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        let (addr, ends) = (near.local_addr().unwrap(), Arc::new([near, far]));
+        let from = Arc::new(Mutex::new(None));
+        for side in [0, 1] {
+            let (ends, from) = (ends.clone(), from.clone());
+            let (tx, mut rx) = channel::<(Instant, Vec<u8>)>(1000);
+            let out = ends.clone();
+            let back = from.clone();
+            tokio::spawn(async move {
+                while let Some((due, packet)) = rx.recv().await {
+                    tokio::time::sleep_until(due.into()).await;
+                    let to = if side == 0 { Some(to) } else { *back.lock().unwrap() };
+                    let _ = out[1 - side].send_to(&packet, to.unwrap()).await;
+                }
+            });
+            tokio::spawn(async move {
+                let (mut buf, mut free) = ([0; 2000], Instant::now());
+                loop {
+                    let Ok((n, sender)) = ends[side].recv_from(&mut buf).await else { return };
+                    if side == 0 {
+                        *from.lock().unwrap() = Some(sender);
+                    }
+                    let now = Instant::now();
+                    if free > now + Duration::from_secs_f64(256e3 / rate) {
+                        continue; // no room
+                    }
+                    free = free.max(now) + Duration::from_secs_f64(n as f64 / rate);
+                    let _ = tx.send((free + Duration::from_millis(2), buf[..n].to_vec())).await;
+                }
+            });
+        }
+        addr
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pictures_do_not_get_old_on_weak_wifi() {
+        let ((a, mut a_rx), (b, _b_rx)) = (node("A").await, node("B").await);
+        let wifi = weak_wifi(addr(&b), 2e6).await; // 16 Mbit/s
+        a.pair(wifi, &b.open_pairing()).await.unwrap();
+        next(&mut a_rx, |e| matches!(e, Event::Connected(_))).await;
+        let (began, (a, fp, mut b_rx)) = (Instant::now(), (a, b.fingerprint().to_owned(), _b_rx));
+        let screen = a.share_screen(&fp).unwrap();
+        // 24 Mbit/s: more than goes through.
+        let sender = tokio::spawn(async move {
+            let (mut every, mut key) = (tokio::time::interval(Duration::from_micros(16_667)), true);
+            for _ in 0..300 {
+                every.tick().await;
+                let data = vec![7; if key { 200_000 } else { 500 * usize::from(screen.percent()) }];
+                let time = began.elapsed().as_micros() as u64;
+                key = !screen.send(Picture { width: 1, height: 1, key, time, data }).unwrap();
+            }
+        });
+        let mut ages = Vec::new();
+        while let Event::Picture { picture: Some(p), .. } = next(&mut b_rx, |e| matches!(e, Event::Picture { .. })).await {
+            ages.push(began.elapsed().as_micros() as u64 - p.time);
+        }
+        sender.await.unwrap();
+        ages.sort();
+        let (n, median, worst) = (ages.len(), ages[ages.len() / 2] / 1000, ages[ages.len() - 1] / 1000);
+        eprintln!("{n} of 300 arrived, {median} ms old, at worst {worst} ms");
+        assert!(n > 150 && median < 200, "{n} of 300 arrived, {median} ms old");
+    }
+
+    #[test]
+    fn quality_follows_the_link() {
+        let (ms, mut now) = (Duration::from_millis, Instant::now());
+        let mut pace = Pace::new(ms(4));
+        let mut run = |pace: &mut Pace, rtt, behind, time: u32| {
+            for _ in 0..time / 10 {
+                now += ms(10);
+                pace.update(ms(rtt), behind, now);
+            }
+            pace.share
+        };
+        assert_eq!(run(&mut pace, 10, false, 1000), 1.0, "a little slower is fine");
+        assert!(run(&mut pace, 40, false, 1000) < 0.2, "packets queue up");
+        assert_eq!(run(&mut pace, 5, false, 3000), 1.0, "and back");
+        assert_eq!(run(&mut pace, 5, true, 5000), 0.1, "never nothing");
+    }
+
     #[tokio::test]
     async fn a_slow_link_skips_to_the_next_key_picture() {
+        let ((a, _a_rx), (b, _b_rx)) = paired().await;
+        let conn = a.conn(b.fingerprint()).unwrap();
         let (pictures, mut queue) = channel(1);
-        let screen = ScreenSender { pictures, broken: AtomicBool::new(false) };
+        let screen = ScreenSender { pictures, broken: AtomicBool::new(false), pace: Pace::new(conn.rtt()).into(), conn };
         assert!(screen.send(picture(true, 0)).unwrap());
         assert!(!screen.send(picture(false, 1)).unwrap(), "no room");
         queue.recv().await.unwrap();

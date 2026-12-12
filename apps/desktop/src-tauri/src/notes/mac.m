@@ -15,7 +15,8 @@ static OnAnswer answered;
 - (void)userNotificationCenter:(UNUserNotificationCenter *)center
        willPresentNotification:(UNNotification *)note
          withCompletionHandler:(void (^)(UNNotificationPresentationOptions))show {
-    if (@available(macOS 11, *)) show(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList);
+    // Not with @available, whose helper Rust doesn't link in a release build.
+    if ([NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){11}]) show(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList);
     else show(1 << 2); // the same by its old name, which newer SDKs warn about
 }
 

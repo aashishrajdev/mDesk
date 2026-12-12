@@ -609,8 +609,11 @@ fn transport(keep_alive: bool) -> Arc<TransportConfig> {
     t.ack_frequency_config(Some(acks));
     // The first picture of a screen goes in one go, instead of 15 KB and then waiting for an answer.
     let mut start = CubicConfig::default();
-    start.initial_window(1 << 20);
+    start.initial_window(512 << 10);
     t.congestion_controller_factory(Arc::new(start));
+    // What is on its way and not confirmed. Enough for 100 MB/s at 5 ms. With more, a weak link would show
+    // pictures of a second ago, and the pointer would queue behind a file in the router.
+    t.send_window(512 << 10);
     // Room for a few pointer positions. On a busy link old ones are dropped, not queued up.
     t.datagram_send_buffer_size(256);
     Arc::new(t)

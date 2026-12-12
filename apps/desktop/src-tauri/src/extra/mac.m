@@ -32,8 +32,8 @@
 @property(readonly) uint32_t displayID;
 @end
 
-/// Returns false when the next picture has to be a key picture.
-typedef bool (*OnPicture)(void *to, const uint8_t *data, size_t size, bool key, uint64_t micros);
+/// Returns the quality that the link takes now, in percent, or 0 when the next picture has to be a key picture.
+typedef int (*OnPicture)(void *to, const uint8_t *data, size_t size, bool key, uint64_t micros);
 typedef void (*OnEnd)(void *to);
 /// What `SoundSender` in the core wants.
 typedef void (*OnSound)(void *to, const uint8_t *data, size_t size);
@@ -54,6 +54,10 @@ typedef void (*OnSound)(void *to, const uint8_t *data, size_t size);
     CVPixelBufferRef last;
     bool stopped;
     atomic_bool wantsKey;
+    int64_t bits; // a second, at full quality
+    int quality; // in percent
+    bool busy; // the encoder has a picture
+    bool late; // a newer one came meanwhile
 }
 @end
 
@@ -92,23 +96,41 @@ typedef void (*OnSound)(void *to, const uint8_t *data, size_t size);
 /// On the queue.
 - (void)encode {
     if (stopped || !last) return;
+    // One at a time: the encoder is slower than a fast screen, and a row of waiting pictures adds up to 75 ms.
+    late = busy;
+    if (busy) return;
+    busy = true;
     NSDictionary *how = atomic_exchange(&wantsKey, false) ? @{(id)kVTEncodeFrameOptionKey_ForceKeyFrame : @YES} : nil;
     CMTime now = CMClockGetTime(CMClockGetHostTimeClock());
-    VTCompressionSessionEncodeFrameWithOutputHandler(
+    OSStatus failed = VTCompressionSessionEncodeFrameWithOutputHandler(
         encoder, last, now, kCMTimeInvalid, (__bridge CFDictionaryRef)how, NULL,
         ^(OSStatus status, VTEncodeInfoFlags _, CMSampleBufferRef out) {
-            if (status == noErr && out && [self send:out]) return;
-            // Pictures come only when something changes, so without this a lost one could stay lost.
-            if (!atomic_exchange(&self->wantsKey, true)) {
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), self->queue, ^{
-                    if (atomic_load(&self->wantsKey)) [self encode];
-                });
-            }
+            int link = status == noErr && out ? [self send:out] : 0;
+            dispatch_async(self->queue, ^{ [self done:link]; });
         });
+    if (failed != noErr) [self done:0];
+}
+
+/// On the queue. `link` is what `OnPicture` returned.
+- (void)done:(int)link {
+    busy = false;
+    if (stopped) return;
+    if (link && abs(link - quality) >= 5) {
+        // A worse picture in time is better than a good one that is late.
+        quality = link;
+        VTSessionSetProperty(encoder, kVTCompressionPropertyKey_AverageBitRate, (__bridge CFNumberRef)@(bits * link / 100));
+    }
+    // Pictures come only when something changes, so without this a lost one could stay lost.
+    if (!link && !atomic_exchange(&wantsKey, true)) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), queue, ^{
+            if (atomic_load(&self->wantsKey)) [self encode];
+        });
+    }
+    if (late) [self encode];
 }
 
 /// With start codes where the encoder puts lengths, and what a decoder needs first in front of key pictures.
-- (bool)send:(CMSampleBufferRef)out {
+- (int)send:(CMSampleBufferRef)out {
     static const uint8_t start[4] = {0, 0, 0, 1};
     NSArray *about = (__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(out, false);
     bool key = ![about.firstObject[(id)kCMSampleAttachmentKey_NotSync] boolValue];
@@ -120,17 +142,17 @@ typedef void (*OnSound)(void *to, const uint8_t *data, size_t size);
         for (size_t i = 0; i < count; i++) {
             const uint8_t *set;
             size_t size;
-            if (CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, i, &set, &size, NULL, NULL) != noErr) return false;
+            if (CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, i, &set, &size, NULL, NULL) != noErr) return 0;
             [data appendBytes:start length:4];
             [data appendBytes:set length:size];
         }
     }
     CMBlockBufferRef block = CMSampleBufferGetDataBuffer(out);
     size_t at = data.length, size = block ? CMBlockBufferGetDataLength(block) : 0;
-    if (!size) return false;
+    if (!size) return 0;
     data.length = at + size;
     uint8_t *bytes = data.mutableBytes;
-    if (CMBlockBufferCopyDataBytes(block, 0, size, bytes + at) != noErr) return false;
+    if (CMBlockBufferCopyDataBytes(block, 0, size, bytes + at) != noErr) return 0;
     while (at + 4 <= data.length) {
         uint32_t length;
         memcpy(&length, bytes + at, 4);
@@ -263,6 +285,9 @@ static NSString *begin(Extra *e, NSString *name, uint32_t serial, int32_t width,
 
     OSStatus status = encoder(width, height, &e->encoder);
     if (status != noErr) return [NSString stringWithFormat:@"The Mac can't encode a screen of this size (%d).", (int)status];
+    // Small text stays readable while it moves. About 25 Mbit/s for an iPad, and next to nothing for a still screen.
+    e->bits = (int64_t)width * height * 13 / 2;
+    e->quality = 100;
     NSDictionary *how = @{
         (id)kVTCompressionPropertyKey_RealTime : @YES,
         (id)kVTCompressionPropertyKey_AllowFrameReordering : @NO,
@@ -270,8 +295,7 @@ static NSString *begin(Extra *e, NSString *name, uint32_t serial, int32_t width,
         (id)kVTCompressionPropertyKey_ExpectedFrameRate : @(rate),
         // Only when asked for: the link loses nothing, and a key picture is large.
         (id)kVTCompressionPropertyKey_MaxKeyFrameInterval : @(INT32_MAX),
-        // Small text stays readable while it moves. About 25 Mbit/s for an iPad, and next to nothing for a still screen.
-        (id)kVTCompressionPropertyKey_AverageBitRate : @((int64_t)width * height * 13 / 2),
+        (id)kVTCompressionPropertyKey_AverageBitRate : @(e->bits),
         (id)kVTCompressionPropertyKey_ColorPrimaries : (id)kCMFormatDescriptionColorPrimaries_ITU_R_709_2,
         (id)kVTCompressionPropertyKey_TransferFunction : (id)kCMFormatDescriptionTransferFunction_ITU_R_709_2,
         (id)kVTCompressionPropertyKey_YCbCrMatrix : (id)kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2,

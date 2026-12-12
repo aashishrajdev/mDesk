@@ -29,7 +29,10 @@ import android.os.PowerManager
 import android.view.Display
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import kotlin.math.abs
 import kotlinx.coroutines.launch
+
+private const val BITS = 8_000_000 // a second, at full quality
 
 /** Shows the system's question whether the screen may be shared. Android wants that every time. Once, it also asks
     for what other apps play. */
@@ -179,7 +182,7 @@ class ScreenService : Service() {
             size = measure()
             val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, size.x, size.y).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, 8_000_000)
+                setInteger(MediaFormat.KEY_BIT_RATE, BITS)
                 setInteger(MediaFormat.KEY_FRAME_RATE, 60)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 10)
                 setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0) // they would have to wait for later ones
@@ -212,6 +215,7 @@ class ScreenService : Service() {
     private inner class Output(private val size: Point) : MediaCodec.Callback() {
         /** How to decode: every key picture starts with it, so a computer can join at any of them. */
         private var head = ByteArray(0)
+        private var quality = 100 // percent
 
         override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
             val bytes = try {
@@ -227,9 +231,14 @@ class ScreenService : Service() {
             }
             if (bytes.isEmpty()) return
             val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
-            when (Core.picture(if (key) head + bytes else bytes, size.x, size.y, key, info.presentationTimeUs)) {
+            when (val now = Core.picture(if (key) head + bytes else bytes, size.x, size.y, key, info.presentationTimeUs)) {
                 0 -> refresh()
                 -1 -> stopSelf()
+                // A worse picture in time is better than a good one that is late.
+                else -> if (abs(now - quality) >= 5) {
+                    quality = now
+                    set(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, BITS / 100 * now)
+                }
             }
         }
 
@@ -241,8 +250,10 @@ class ScreenService : Service() {
     }
 
     /** Asks the encoder for a picture that can be decoded without the ones before it. */
-    fun refresh() {
-        val _ = runCatching { codec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }) }
+    fun refresh() = set(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
+
+    private fun set(what: String, value: Int) {
+        val _ = runCatching { codec?.setParameters(Bundle().apply { putInt(what, value) }) }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
