@@ -1,6 +1,6 @@
 //! Linux: picks Wayland or X11, whichever the desktop runs on.
 
-use super::{InputEvent, Permission, linux_wayland as wayland, linux_x11 as x11};
+use super::{InputEvent, Permission, Verdict, linux_wayland as wayland, linux_x11 as x11};
 
 /// Captures local input until dropped.
 pub type Capture = Box<dyn Send>;
@@ -10,7 +10,7 @@ fn is_wayland() -> bool {
     std::env::var_os("WAYLAND_DISPLAY").is_some_and(|d| !d.is_empty())
 }
 
-pub fn start(handler: impl FnMut(InputEvent) -> bool + Send + 'static) -> Result<Capture, String> {
+pub fn start(handler: impl FnMut(InputEvent) -> Verdict + Send + 'static) -> Result<Capture, String> {
     Ok(if is_wayland() { Box::new(wayland::start(handler)?) } else { Box::new(x11::start(handler)?) })
 }
 

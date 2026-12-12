@@ -239,15 +239,16 @@ an edge, input goes to that device:
 
 **Acceptance criteria:**
 - [ ] The pointer crosses Mac → Windows → back with no jump. p95 extra latency is within the
-      plan.md target.
-- [ ] If the link drops while a key is held, every key and button on the remote is released
-- [ ] A file transfer running at the same time doesn't make the pointer stutter
-- [ ] A held key repeats on the other computer, also when it is controlled from Linux (which reports no repeats)
+      plan.md target. *(built; never tried between two real computers, latency not measured)*
+- [x] If the link drops while a key is held, every key and button on the remote is released
+- [ ] A file transfer running at the same time doesn't make the pointer stutter *(input goes first; not measured)*
+- [ ] A held key repeats on the other computer, also when it is controlled from Linux (which reports no repeats) *(built)*
 
 **Verification:** core tests for ordering and stuck-key release. Manual: send a 1 GB file while
 moving the mouse.
 **Dependencies:** 7, 10, 11 (12/13 for Linux)
-**Files:** `crates/core/src/input.rs`, `apps/desktop/src-tauri/src/input/mod.rs`, `apps/desktop/src/lib/Desk.svelte`
+**Files:** `crates/core/src/{input,desk}.rs`, `apps/desktop/src-tauri/src/{sharing,input/*}.rs`, `apps/desktop/src/routes/+page.svelte`
+**Left out:** dragging tiles to arrange them; a place picker in the device's panel does it for now.
 **Scope:** M
 
 ### Checkpoint C

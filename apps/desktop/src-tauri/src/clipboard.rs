@@ -3,7 +3,6 @@
 use std::{
     collections::HashSet,
     error::Error,
-    fs,
     hash::{DefaultHasher, Hash, Hasher},
     io,
     path::PathBuf,
@@ -20,7 +19,7 @@ use image::{
 use mdesk_core::{Clip, Message};
 use tauri::{AppHandle, Manager};
 
-use crate::net::Net;
+use crate::{net::Net, saved};
 
 type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 
@@ -63,11 +62,7 @@ pub fn start(app: &AppHandle) {
 impl Clipboard {
     fn open(off_file: PathBuf) -> Result<Self> {
         // An unreadable file is an error: sharing with a device that was switched off would leak.
-        let off = match fs::read(&off_file) {
-            Ok(bytes) => serde_json::from_slice(&bytes)?,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => HashSet::new(),
-            Err(e) => return Err(e.into()),
-        };
+        let off = saved::load(&off_file)?;
         let board = Board { os: arboard::Clipboard::new()?, last: None };
         Ok(Self { board: Mutex::new(board), off: Mutex::new(off), off_file })
     }
@@ -80,9 +75,7 @@ impl Clipboard {
         let mut off = lock(&self.off);
         let mut new = off.clone();
         if on { new.remove(&fingerprint) } else { new.insert(fingerprint) };
-        let tmp = self.off_file.with_extension("tmp");
-        fs::write(&tmp, serde_json::to_vec(&new)?)?;
-        fs::rename(tmp, &self.off_file)?;
+        saved::save(&self.off_file, &new)?;
         *off = new;
         Ok(())
     }
@@ -225,6 +218,7 @@ pub fn share_clipboard(app: AppHandle, fingerprint: String, on: bool) -> std::re
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     const RGBA: [u8; 8] = [255, 0, 0, 255, 0, 0, 255, 255];
 

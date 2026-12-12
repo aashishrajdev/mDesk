@@ -1,7 +1,17 @@
 // Shapes of what src-tauri/src/net.rs returns.
 export type Kind = "mac" | "windows" | "linux" | "android";
 export type Me = { name: string; kind: Kind; fingerprint: string; version: number; addr: string | null };
-export type Peer = { name: string; kind: Kind; fingerprint: string; addr: string; rtt: number | null; clipboard: boolean };
+export type Side = "left" | "right" | "above" | "below";
+export type Peer = {
+  name: string;
+  kind: Kind;
+  fingerprint: string;
+  addr: string;
+  rtt: number | null;
+  clipboard: boolean;
+  /** Where it sits, to share the mouse and keyboard, and whether it can take them now. */
+  input: { side: Side | null; ready: boolean } | null;
+};
 export type Nearby = { name: string; kind: Kind; fingerprint: string; addr: string; version: number };
 /** All files going one way between this device and a peer. */
 export type Transfer = {

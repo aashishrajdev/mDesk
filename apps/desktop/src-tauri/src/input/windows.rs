@@ -1,6 +1,6 @@
 //! Windows: low-level hooks capture (and can swallow) local input; SendInput injects.
 
-use super::{Button, Held, InputEvent, Permission};
+use super::{Button, Held, InputEvent, Permission, Verdict};
 use std::cell::RefCell;
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
@@ -19,8 +19,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetMessageW, GetPhysicalCursorPos, GetSystemMetrics, KBDLLHOOKSTRUCT, LLKHF_EXTENDED,
     LLKHF_INJECTED, LLKHF_UP, LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, PM_NOREMOVE, PeekMessageW,
-    PostThreadMessageW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
-    SYSTEM_METRICS_INDEX, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL,
+    PostThreadMessageW, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+    SM_YVIRTUALSCREEN, SYSTEM_METRICS_INDEX, SetPhysicalCursorPos, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL,
     WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
     WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_TIMER, WM_XBUTTONDOWN, WM_XBUTTONUP, XBUTTON1, XBUTTON2,
 };
@@ -57,7 +57,7 @@ impl Drop for Capture {
     }
 }
 
-pub fn start(handler: impl FnMut(InputEvent) -> bool + Send + 'static) -> Result<Capture, String> {
+pub fn start(handler: impl FnMut(InputEvent) -> Verdict + Send + 'static) -> Result<Capture, String> {
     let (ready, started) = mpsc::channel();
     let thread = thread::spawn(move || run_hooks(Box::new(handler), ready));
     match started.recv().unwrap_or_else(|_| Err("the capture thread stopped".into())) {
@@ -69,7 +69,7 @@ pub fn start(handler: impl FnMut(InputEvent) -> bool + Send + 'static) -> Result
     }
 }
 
-type Handler = Box<dyn FnMut(InputEvent) -> bool>;
+type Handler = Box<dyn FnMut(InputEvent) -> Verdict>;
 
 thread_local! {
     /// The hooks' state: their callbacks run on the thread that set them, and take no context.
@@ -171,14 +171,24 @@ struct Tap<F> {
     pressed: Held,
 }
 
-impl<F: FnMut(InputEvent) -> bool> Tap<F> {
+impl<F: FnMut(InputEvent) -> Verdict> Tap<F> {
     /// Hands `ev` to the handler; returns whether this computer should still get it.
     fn deliver(&mut self, ev: InputEvent) -> bool {
         self.pressed.update(ev);
-        self.swallowing = (self.handler)(ev);
-        if !self.swallowing {
-            self.local.update(ev);
-            return true;
+        let verdict = (self.handler)(ev);
+        let was_swallowing = std::mem::replace(&mut self.swallowing, verdict == Verdict::There);
+        match verdict {
+            Verdict::Here => {
+                self.local.update(ev);
+                return true;
+            }
+            // Windows reports no motion past an edge, so the cursor waits far from all of them.
+            Verdict::There if !was_swallowing => {
+                let (width, height) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+                warp(width / 2, height / 2); // of the main screen, which starts at 0, 0
+            }
+            Verdict::There => {}
+            Verdict::Back(x, y) => warp(x.round() as i32, y.round() as i32),
         }
         // A release whose press went to this computer must reach it too, or the key sticks here.
         ev.with_down(false) == Some(ev) && self.local.update(ev)
@@ -197,8 +207,6 @@ fn from_mouse(msg: u32, m: &MSLLHOOKSTRUCT, prev: POINT) -> Option<InputEvent> {
     let data = (m.mouseData >> 16) as i16 as i32; // the wheel delta or X button number
     let button = |button, down| Some(InputEvent::Button { button, down });
     match msg {
-        // shortcut: the hook clamps positions to the screen, so a cursor pinned at an edge reports
-        // no motion past it; Task 14 should pin it away from the edges.
         WM_MOUSEMOVE => Some(InputEvent::MouseMove {
             x: m.pt.x.into(),
             y: m.pt.y.into(),
@@ -229,6 +237,10 @@ fn from_key(k: &KBDLLHOOKSTRUCT) -> Option<InputEvent> {
     let scan = (k.scanCode <= 0xFF).then_some(k.scanCode as u16)?;
     let ext = if k.flags.contains(LLKHF_EXTENDED) { 0xE000 } else { 0 };
     Some(InputEvent::Key { code: to_evdev(scan | ext)?, down: !k.flags.contains(LLKHF_UP) })
+}
+
+fn warp(x: i32, y: i32) {
+    let _ = unsafe { SetPhysicalCursorPos(x, y) };
 }
 
 fn cursor_pos() -> Option<POINT> {
@@ -414,7 +426,7 @@ mod tests {
         let mut tap = Tap {
             handler: move |ev| {
                 log.borrow_mut().push(ev);
-                on_remote.get()
+                if on_remote.get() { Verdict::There } else { Verdict::Here }
             },
             swallowing: false,
             local: Held::default(),
@@ -433,6 +445,48 @@ mod tests {
 
     #[test]
     fn capture_starts_and_stops() {
-        drop(start(|_| false).expect("hooks"));
+        drop(start(|_| Verdict::Here).expect("hooks"));
+    }
+
+    /// Moves the mouse of this computer for real, so only CI runs it:
+    /// `cargo test -p mdesk --lib windows -- --ignored`
+    #[test]
+    #[ignore = "moves the mouse"]
+    fn motion_goes_on_past_the_edge_and_comes_back() {
+        use std::sync::{Arc, Mutex};
+        // Untagged, like a real mouse.
+        let push = |dx, dy| {
+            let mi = MOUSEINPUT { dx, dy, dwFlags: MOUSEEVENTF_MOVE, ..Default::default() };
+            let input = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi } };
+            assert_eq!(unsafe { SendInput(&[input], size_of::<INPUT>() as i32) }, 1, "no desktop to move a mouse on");
+            thread::sleep(std::time::Duration::from_millis(50));
+        };
+        let verdict = Arc::new(Mutex::new(Verdict::Here));
+        let moved = Arc::new(Mutex::new(Vec::new()));
+        let (answer, log) = (verdict.clone(), moved.clone());
+        warp(5, 300);
+        let capture = start(move |ev| {
+            if let InputEvent::MouseMove { dx, .. } = ev {
+                log.lock().unwrap().push(dx);
+            }
+            *answer.lock().unwrap()
+        })
+        .unwrap();
+        push(-50, 0);
+        assert_eq!(cursor_pos().unwrap().x, 0, "works as usual");
+        *verdict.lock().unwrap() = Verdict::There;
+        for _ in 0..4 {
+            push(-50, 0);
+        }
+        let parked = cursor_pos().unwrap();
+        assert!(parked.x > 100, "still at the edge: {parked:?}");
+        {
+            let moved = moved.lock().unwrap();
+            assert!(moved.len() == 5 && moved[2..].iter().all(|dx| *dx < 0.0 && *dx == moved[2]), "lost motion: {moved:?}");
+        }
+        *verdict.lock().unwrap() = Verdict::Back(7.0, 400.0);
+        push(-50, 0);
+        assert_eq!(cursor_pos().unwrap(), POINT { x: 7, y: 400 });
+        drop(capture);
     }
 }

@@ -7,7 +7,7 @@
   import DeviceTile from "$lib/ui/DeviceTile.svelte";
   import Segmented from "$lib/ui/Segmented.svelte";
   import { KIND, ms, transferText, updateNote } from "$lib/net";
-  import type { Me, Nearby, NetEvent, Peer, Transfer } from "$lib/net";
+  import type { Me, Nearby, NetEvent, Peer, Side, Transfer } from "$lib/net";
 
   let version = $state("");
   let me = $state<Me>();
@@ -15,6 +15,7 @@
   let peers = $state<Peer[]>([]);
   let nearby = $state<Nearby[]>([]);
   let transfers = $state<Transfer[]>([]);
+  let inputError = $state<string | null>(null); // why the mouse and keyboard can't be shared
   let mismatch = $state<Record<string, number>>({}); // peer fingerprint → its protocol version
   let selected = $state<string>(); // fingerprint whose side panel is open
   let pairing = $state(false);
@@ -25,6 +26,13 @@
   let visible = $state(document.visibilityState === "visible");
 
   const unpaired = $derived(nearby.filter((n) => !peers.some((p) => p.fingerprint === n.fingerprint)));
+  // Where each tile goes on the desk: next to this computer, or in the rows below it.
+  const SIDES: Record<Side, string> = { above: "1 / 2", left: "2 / 1", right: "2 / 3", below: "3 / 2" };
+  const loose = $derived([...peers.filter((p) => !p.input?.side), ...unpaired].map((d) => d.fingerprint));
+  function place(fp: string, side?: Side | null) {
+    const i = loose.indexOf(fp);
+    return side ? SIDES[side] : `${4 + Math.floor(i / 3)} / ${[2, 1, 3][i % 3]}`;
+  }
   const busy = $derived(transfers.some((t) => t.running));
   const sel = $derived(selected === me?.fingerprint ? me : peers.find((p) => p.fingerprint === selected));
 
@@ -35,8 +43,8 @@
   );
 
   async function refresh() {
-    type Devices = { peers: Peer[]; nearby: Nearby[]; transfers: Transfer[] };
-    ({ peers, nearby, transfers } = await invoke<Devices>("devices"));
+    type Devices = { peers: Peer[]; nearby: Nearby[]; transfers: Transfer[]; inputError: string | null };
+    ({ peers, nearby, transfers, inputError } = await invoke<Devices>("devices"));
   }
 
   // Live link status: re-read every 2 s while the window is visible, and faster while files move.
@@ -147,7 +155,7 @@
       {/if}
       {#each peers as p (p.fingerprint)}
         {@const t = transfers.find((t) => t.peer === p.fingerprint && (t.running || t.failed))}
-        <div class="slot" data-peer={p.fingerprint}>
+        <div class="slot" data-peer={p.fingerprint} style:grid-area={place(p.fingerprint, p.input?.side)}>
           <DeviceTile
             name={p.name}
             os={KIND[p.kind]}
@@ -166,7 +174,7 @@
         </div>
       {/each}
       {#each unpaired as n (n.fingerprint)}
-        <div class="slot">
+        <div class="slot" style:grid-area={place(n.fingerprint)}>
           <DeviceTile
             name={n.name}
             os={KIND[n.kind]}
@@ -204,6 +212,33 @@
           <p class="error">{updateNote(sel.name, mismatch[sel.fingerprint], me.version)}</p>
         {/if}
         {#if "clipboard" in sel}
+          {#if sel.input}
+            {@const { side, ready } = sel.input}
+            <div class="setting">
+              <label for="side">Share mouse and keyboard</label>
+              <select
+                id="side"
+                disabled={sel.rtt == null && !side}
+                bind:value={() => side ?? "", (side) => act("set_side", sel.fingerprint, { side: side || null })}
+              >
+                <option value="">Off</option>
+                <option value="left">On the left</option>
+                <option value="right">On the right</option>
+                <option value="above">Above</option>
+                <option value="below">Below</option>
+              </select>
+            </div>
+            {#if side && inputError}
+              <p class="error" role="alert">{inputError}</p>
+              {#if me?.kind === "mac"}
+                <Button onclick={() => invoke("input_permissions", { request: true })}>Open System Settings</Button>
+              {/if}
+            {:else if side && sel.rtt != null && !ready}
+              <p class="error">{sel.name} can't take the mouse yet. Open mDesk there to see why.</p>
+            {:else if side}
+              <p class="label">Push the pointer past that edge of the screen. Ctrl+Alt+Esc brings it back.</p>
+            {/if}
+          {/if}
           <div class="setting">
             <span>Share clipboard</span>
             <Segmented
@@ -283,19 +318,22 @@
     color: var(--muted);
   }
   .tiles {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 220px) minmax(0, 260px) minmax(0, 220px);
     align-items: center;
     justify-content: center;
     gap: var(--space-4);
-    margin-top: 56px;
+    margin-top: 40px;
   }
   .slot {
-    width: 220px;
+    width: 100%;
+    max-width: 220px;
     height: 140px;
+    justify-self: center;
   }
   .slot.me {
-    width: 260px;
+    grid-area: 2 / 2;
+    max-width: none;
     height: 166px;
   }
   aside {
@@ -332,6 +370,7 @@
     letter-spacing: -0.01em;
   }
   .stats {
+    flex: none; /* or a full panel squeezes it flat */
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
@@ -354,6 +393,15 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+  }
+  select {
+    min-height: var(--target);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--bg);
+    padding: 0 var(--space-3);
+    font: inherit;
+    color: inherit;
   }
   .transfer {
     display: grid;

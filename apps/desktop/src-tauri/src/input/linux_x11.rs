@@ -4,7 +4,7 @@
 //! server then detaches it from the cursor and the focused window and sends its events only to us.
 //! The XTest devices stay attached, so injected input keeps working meanwhile.
 
-use super::{Button, Held, InputEvent};
+use super::{Button, Held, InputEvent, Verdict};
 use std::error::Error;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
@@ -24,7 +24,7 @@ use x11rb::rust_connection::RustConnection;
 use x11rb::{COPY_DEPTH_FROM_PARENT, COPY_FROM_PARENT, CURRENT_TIME, NONE};
 
 type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
-type Handler = Box<dyn FnMut(InputEvent) -> bool + Send>;
+type Handler = Box<dyn FnMut(InputEvent) -> Verdict + Send>;
 
 /// X11 key codes are evdev codes plus 8.
 const KEY_OFFSET: u16 = 8;
@@ -53,7 +53,7 @@ impl Drop for Capture {
     }
 }
 
-pub fn start(handler: impl FnMut(InputEvent) -> bool + Send + 'static) -> std::result::Result<Capture, String> {
+pub fn start(handler: impl FnMut(InputEvent) -> Verdict + Send + 'static) -> std::result::Result<Capture, String> {
     open(Box::new(handler)).map_err(|e| format!("Can't capture input: {e}"))
 }
 
@@ -159,7 +159,8 @@ impl Tap {
     }
 
     fn deliver(&mut self, ev: InputEvent) -> Result<()> {
-        let swallow = (self.handler)(ev);
+        let verdict = (self.handler)(ev);
+        let swallow = verdict == Verdict::There;
         if !self.swallowing {
             self.local.update(ev);
         }
@@ -170,6 +171,10 @@ impl Tap {
         } else if !swallow && self.swallowing {
             self.swallowing = false;
             self.ungrab()?;
+        }
+        if let Verdict::Back(x, y) = verdict {
+            self.conn.warp_pointer(NONE, self.root, 0, 0, 0, 0, x.round() as i16, y.round() as i16)?;
+            self.conn.flush()?;
         }
         Ok(())
     }
@@ -281,7 +286,7 @@ fn from_button(detail: u32, down: bool) -> Option<InputEvent> {
     }
 }
 
-/// shortcut: held keys don't repeat in raw events; Task 14 has the receiving side repeat them.
+/// Held keys don't repeat in raw events. The computer that gets them repeats them.
 fn from_key(detail: u32, down: bool) -> Option<InputEvent> {
     Some(InputEvent::Key { code: u16::try_from(detail).ok()?.checked_sub(KEY_OFFSET)?, down })
 }
@@ -437,10 +442,11 @@ mod tests {
         let key = |code, down| InputEvent::Key { code, down };
 
         let (remote, seen) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(Vec::new())));
-        let (on_remote, log) = (remote.clone(), seen.clone());
+        let back = Arc::new(Mutex::new(None));
+        let (on_remote, log, came_back) = (remote.clone(), seen.clone(), back.clone());
         let capture = start(move |ev| {
             log.lock().unwrap().push(ev);
-            on_remote.load(Relaxed)
+            if on_remote.load(Relaxed) { Verdict::There } else { came_back.lock().unwrap().unwrap_or(Verdict::Here) }
         })
         .unwrap();
         let saw = |ev| until(&format!("{ev:?} not captured"), || seen.lock().unwrap().last() == Some(&ev));
@@ -473,10 +479,13 @@ mod tests {
         drop(injector);
         until("a dropped injector lets go", || !is_down(32));
 
+        *back.lock().unwrap() = Some(Verdict::Back(77.0, 88.0));
         remote.store(false, Relaxed);
         press(46, false);
         saw(key(46, false));
         until("the keyboard is given back", || !is_grabbed());
+        until("the cursor is put back", || (at().root_x, at().root_y) == (77, 88));
+        *back.lock().unwrap() = None;
         assert!(!seen.lock().unwrap().contains(&key(32, true)), "injected input was captured");
         press(30, true);
         until("the keyboard works again", || is_down(30));

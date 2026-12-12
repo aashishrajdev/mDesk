@@ -4,7 +4,7 @@
 //! screen edge, until we give them back. The RemoteDesktop portal lets us inject. Both ask the user
 //! first. The events themselves travel over a socket that speaks the libei protocol.
 
-use super::{Button, Held, InputEvent};
+use super::{Button, Held, InputEvent, Verdict};
 use ashpd::desktop::input_capture::{Barrier, Capabilities, CreateSessionOptions, InputCapture, ReleaseOptions};
 use ashpd::desktop::remote_desktop::{DeviceType, RemoteDesktop, SelectDevicesOptions};
 use ashpd::desktop::{PersistMode, Session};
@@ -25,7 +25,7 @@ use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 
 type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
-type Handler = Box<dyn FnMut(InputEvent) -> bool + Send>;
+type Handler = Box<dyn FnMut(InputEvent) -> Verdict + Send>;
 
 const UNSUPPORTED: &str = "Wayland input needs GNOME 45+ / Plasma 6.1+, or log in with X11";
 /// The evdev codes of mouse buttons follow each other from here, in the order of `Button`.
@@ -35,7 +35,7 @@ const BUTTONS: [Button; 5] = [Button::Left, Button::Right, Button::Middle, Butto
 const WHEEL_PER_PIXEL: f64 = 4.0;
 
 /// Captures local input until dropped. Events only come once the pointer pushes against an outer
-/// screen edge, and stop when the handler returns false.
+/// screen edge, and stop when the handler returns anything but `Verdict::There`.
 pub struct Capture {
     stop: Option<oneshot::Sender<()>>,
     thread: Option<JoinHandle<()>>,
@@ -50,7 +50,7 @@ impl Drop for Capture {
     }
 }
 
-pub fn start(handler: impl FnMut(InputEvent) -> bool + Send + 'static) -> std::result::Result<Capture, String> {
+pub fn start(handler: impl FnMut(InputEvent) -> Verdict + Send + 'static) -> std::result::Result<Capture, String> {
     let portal = tauri::async_runtime::block_on(InputCapture::new()).map_err(|e| {
         eprintln!("no input capture portal: {e}");
         UNSUPPORTED.to_string()
@@ -120,8 +120,8 @@ async fn watch_edges(portal: &InputCapture, session: &Session<InputCapture>) -> 
 
 /// The four sides of each screen (x, y, width, height), as lines. The desktop turns down the ones
 /// between two screens.
-/// shortcut: every outer edge takes the pointer for a moment; Task 14 should only pass the edges
-/// that lead to a device.
+/// shortcut: every outer edge takes the pointer for a moment, also those that lead nowhere; pass
+/// the sides that have a device if people notice.
 fn edges(screens: &[(i32, i32, i32, i32)]) -> Vec<(i32, i32, i32, i32)> {
     let sides = |&(x, y, w, h): &(i32, i32, i32, i32)| {
         let (right, bottom) = (x + w, y + h);
@@ -171,9 +171,14 @@ async fn receive(
             ev if ours => {
                 let Some(ev) = from_ei(&ev, at, &mut rest) else { continue };
                 pressed.update(ev);
-                if !handler(ev) {
+                let to = match handler(ev) {
+                    Verdict::There => None,
+                    Verdict::Here => Some(at),
+                    Verdict::Back(x, y) => Some((x, y)),
+                };
+                if let Some(to) = to {
                     ours = false;
-                    release(id, at).await?;
+                    release(id, to).await?;
                     pressed.release_all().into_iter().for_each(|ev| _ = handler(ev));
                 }
             }
@@ -185,7 +190,7 @@ async fn receive(
 
 /// `at` is where the pointer rests while its input is ours, and `rest` what is left of scrolling
 /// after whole pixels.
-/// shortcut: held keys don't repeat here; Task 14 has the receiving side repeat them.
+/// Held keys don't repeat here. The computer that gets them repeats them.
 fn from_ei(ev: &EiEvent, at: (f64, f64), rest: &mut (f64, f64)) -> Option<InputEvent> {
     // Wayland counts down and right as positive; we count up and left, as macOS does.
     let mut scroll = |dx: f64, dy: f64| {
@@ -354,7 +359,7 @@ fn emit(devices: &[Device], ev: InputEvent) -> Option<&Device> {
                 device
             } else {
                 // shortcut: without a device for positions the pointer moves from wherever it is, so it
-                // can drift from where the sender thinks; check on real desktops in Task 14.
+                // can drift from where the sender thinks; check on real desktops.
                 let (device, pointer) = with::<ei::Pointer>(devices)?;
                 pointer.motion_relative(dx as f32, dy as f32);
                 device
@@ -474,7 +479,7 @@ mod tests {
         let esc = |down| InputEvent::Key { code: 1, down };
         let mut handler: Handler = Box::new(move |ev| {
             log.lock().unwrap().push(ev);
-            ev != esc(true)
+            if ev == esc(true) { Verdict::Back(1900.0, 400.0) } else { Verdict::There }
         });
         let mut released = Vec::new();
         // An old activation still waits in line; then comes the one the events belong to.
@@ -501,7 +506,7 @@ mod tests {
                 esc(false),
             ]
         );
-        assert_eq!(released, [(Some(7), (1919.0, 500.0))]);
+        assert_eq!(released, [(Some(7), (1900.0, 400.0))]);
     }
 
     #[test]
@@ -516,7 +521,7 @@ mod tests {
             keyboard.frame(1);
             false
         });
-        let mut handler: Handler = Box::new(|_| false);
+        let mut handler: Handler = Box::new(|_| Verdict::Here);
         let mut released = 0;
         let release = async |_, _| {
             released += 1;

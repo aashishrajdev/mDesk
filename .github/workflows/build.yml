@@ -38,7 +38,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: xvfb-run -a cargo test -p mdesk --lib -- --ignored
       - if: runner.os == 'Windows'
-        run: cargo test -p mdesk --lib clipboard -- --ignored
+        run: cargo test -p mdesk --lib -- --ignored
 
   installers:
     needs: test

@@ -1,6 +1,6 @@
 //! macOS: a CGEventTap captures (and can swallow) local input; CGEventPost injects.
 
-use super::{Button, Held, InputEvent, Permission};
+use super::{Button, Held, InputEvent, Permission, Verdict};
 use core_foundation::base::{Boolean, TCFType};
 use core_foundation::boolean::CFBoolean;
 use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
@@ -92,7 +92,7 @@ impl Drop for Capture {
     }
 }
 
-pub fn start(handler: impl FnMut(InputEvent) -> bool + Send + 'static) -> Result<Capture, String> {
+pub fn start(handler: impl FnMut(InputEvent) -> Verdict + Send + 'static) -> Result<Capture, String> {
     let stop = Arc::new(AtomicBool::new(false));
     let (ready, started) = mpsc::channel();
     let thread = thread::spawn({
@@ -109,7 +109,7 @@ pub fn start(handler: impl FnMut(InputEvent) -> bool + Send + 'static) -> Result
 }
 
 fn run_tap(
-    handler: impl FnMut(InputEvent) -> bool + Send + 'static,
+    handler: impl FnMut(InputEvent) -> Verdict + Send + 'static,
     stop: &AtomicBool,
     ready: mpsc::Sender<CFRunLoop>,
 ) {
@@ -156,7 +156,7 @@ struct Tap<F> {
     last_pos: CGPoint,
 }
 
-impl<F: FnMut(InputEvent) -> bool> Tap<F> {
+impl<F: FnMut(InputEvent) -> Verdict> Tap<F> {
     fn on_event(&mut self, ty: CGEventType, e: &CGEvent) -> CallbackResult {
         use CGEventType::*;
         if let TapDisabledByTimeout | TapDisabledByUserInput = ty {
@@ -183,23 +183,35 @@ impl<F: FnMut(InputEvent) -> bool> Tap<F> {
         }
         if let MouseMoved | LeftMouseDragged | RightMouseDragged | OtherMouseDragged = ty {
             // The window server moves the cursor before taps see the event, so put it back.
-            let _ = CGDisplay::warp_mouse_cursor_position(self.last_pos);
-            // Cancels the short freeze of local input that follows a warp.
-            let _ = CGDisplay::associate_mouse_and_mouse_cursor_position(true);
+            warp(self.last_pos);
         }
         CallbackResult::Drop
     }
 
     /// Hands `ev` to the handler; returns whether this computer should still get it.
     fn deliver(&mut self, ev: InputEvent) -> bool {
-        self.swallowing = (self.handler)(ev);
-        if !self.swallowing {
-            self.local.update(ev);
-            return true;
+        let verdict = (self.handler)(ev);
+        self.swallowing = verdict == Verdict::There;
+        match verdict {
+            Verdict::Here => {
+                self.local.update(ev);
+                return true;
+            }
+            Verdict::There => {}
+            Verdict::Back(x, y) => {
+                self.last_pos = CGPoint::new(x, y);
+                warp(self.last_pos);
+            }
         }
         // A release whose press went to this computer must reach it too, or the key sticks here.
         ev.with_down(false) == Some(ev) && self.local.update(ev)
     }
+}
+
+fn warp(to: CGPoint) {
+    let _ = CGDisplay::warp_mouse_cursor_position(to);
+    // Cancels the short freeze of local input that follows a warp.
+    let _ = CGDisplay::associate_mouse_and_mouse_cursor_position(true);
 }
 
 /// Index = macOS button number.
@@ -251,11 +263,12 @@ pub struct Injector {
 
 impl Injector {
     pub fn inject(&mut self, ev: InputEvent) {
+        let repeat = self.held.0.contains(&ev);
         self.held.update(ev);
-        let _ = self.post(ev);
+        let _ = self.post(ev, repeat);
     }
 
-    fn post(&mut self, ev: InputEvent) -> Result<(), ()> {
+    fn post(&mut self, ev: InputEvent, repeat: bool) -> Result<(), ()> {
         use CGEventType::*;
         let source = || CGEventSource::new(CGEventSourceStateID::HIDSystemState);
         let e = match ev {
@@ -295,7 +308,9 @@ impl Injector {
                 CGEvent::new_scroll_event(source()?, ScrollEventUnit::PIXEL, 2, dy, dx, 0)?
             }
             InputEvent::Key { code, down } => {
-                CGEvent::new_keyboard_event(source()?, to_mac(code).ok_or(())?, down)?
+                let e = CGEvent::new_keyboard_event(source()?, to_mac(code).ok_or(())?, down)?;
+                e.set_integer_value_field(EventField::KEYBOARD_EVENT_AUTOREPEAT, repeat.into());
+                e
             }
         };
         // Injected modifier presses don't reliably reach later events, so stamp them on each one.
@@ -477,7 +492,7 @@ mod tests {
         let remote = std::rc::Rc::new(std::cell::Cell::new(false));
         let on_remote = remote.clone();
         let mut tap = Tap {
-            handler: move |_| on_remote.get(),
+            handler: move |_| if on_remote.get() { Verdict::There } else { Verdict::Here },
             swallowing: false,
             local: Held::default(),
             last_pos: CGPoint::new(0.0, 0.0),
@@ -494,7 +509,7 @@ mod tests {
     #[test]
     fn capture_fails_or_stops_cleanly() {
         // Without Accessibility the tap can't be created; with it, a pass-through tap must stop.
-        match start(|_| false) {
+        match start(|_| Verdict::Here) {
             Ok(capture) => drop(capture),
             Err(e) => assert!(e.contains("Accessibility")),
         }

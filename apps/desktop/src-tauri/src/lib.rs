@@ -1,6 +1,8 @@
 mod clipboard;
 mod input;
 mod net;
+mod saved;
+mod sharing;
 mod transfers;
 
 use tauri::menu::{Menu, MenuItem};
@@ -41,6 +43,7 @@ pub fn run() {
             net::close_pairing,
             net::pair,
             net::unpair,
+            sharing::set_side,
             transfers::pick_files,
             transfers::send_files,
             transfers::stop_transfers
