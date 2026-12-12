@@ -43,7 +43,7 @@
 <td width="25%" valign="top"><b>Any pairing</b><br>Mac, Windows and Linux in any mix. Every computer runs the same app, and none of them is the boss.</td>
 <td width="25%" valign="top"><b>Connects by itself</b><br>Pair once with a 6-digit code. After that, devices find each other whenever they share a network.</td>
 <td width="25%" valign="top"><b>Stays home</b><br>Devices talk straight to each other, encrypted. There is no server to trust, or to go down.</td>
-<td width="25%" valign="top"><b>Stays small</b><br>Rust inside, and the system's own web view outside. The Windows installer is under 3 MB, the Mac one under 4 MB.</td>
+<td width="25%" valign="top"><b>Stays small</b><br>Rust inside, and the system's own web view outside. The Windows installer is about 3 MB, the Mac one under 4 MB.</td>
 </tr>
 </table>
 

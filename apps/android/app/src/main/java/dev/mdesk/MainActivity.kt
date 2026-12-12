@@ -275,10 +275,10 @@ private fun Overview(device: Device, state: State, blocked: Boolean, pair: () ->
             Label("Tap Send what I copied, in Files or in mDesk's notification", color = c.muted, size = 14.sp)
         }
     }
+    val allowed = TouchService.instance != null
     Flow(device.name, phone) {
         Switch("Copied text", "Ready to paste here by itself", device.clipboard) { Desk.switch(device, "clipboard", it) }
         Line()
-        val allowed = TouchService.instance != null
         Switch(
             "Mouse and keyboard",
             if (allowed) "Slide the pointer over from the computer, or use its window" else TouchService.help(context),
@@ -288,7 +288,10 @@ private fun Overview(device: Device, state: State, blocked: Boolean, pair: () ->
             if (on && !allowed) settings(context, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
     }
-    Label("Is a switch greyed out in the settings? Open App info there, then the three dots, then Allow restricted settings.", color = c.muted, size = 14.sp)
+    if (!allowed && Build.VERSION.SDK_INT >= 33) {
+        Label("Is mDesk greyed out there? Tap it once, come back, and open App info: the three dots, then Allow restricted settings.", color = c.muted, size = 14.sp)
+        Button("Open App info", Modifier.fillMaxWidth(), quiet = true) { context.startActivity(appSettings(context)) }
+    }
 
     var unpairing by remember(device.fingerprint) { mutableStateOf(false) }
     Button("Pair another computer", Modifier.fillMaxWidth(), onClick = pair)
