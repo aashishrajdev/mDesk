@@ -413,11 +413,12 @@ impl Node {
         let link = Link { conn: conn.clone(), control: Arc::new(send.into()), seq: Arc::default() };
         let old = s.links.insert(fp.clone(), link);
         drop(s);
-        // Newest wins: a fresh dial after a network drop replaces the stalled connection.
-        match old {
-            Some(old) => old.conn.close(0u32.into(), b"replaced"),
-            None => self.emit(Event::Connected(fp.clone())),
+        // Newest wins: a fresh dial after a network drop or a restart replaces the stalled connection.
+        if let Some(old) = old {
+            old.conn.close(0u32.into(), b"replaced");
+            self.emit(Event::Disconnected(fp.clone()));
         }
+        self.emit(Event::Connected(fp.clone()));
         tokio::spawn(self.clone().receive_input(fp.clone(), conn.clone()));
         // Every other stream that goes both ways carries one file.
         let (node, files, peer) = (self.clone(), conn.clone(), fp.clone());
@@ -657,6 +658,18 @@ mod tests {
         next(&mut back_rx, |e| *e == Event::Connected(dialer.fingerprint().to_owned())).await;
         next(&mut dialer_rx, |e| *e == Event::Connected(fp.clone())).await;
         assert!(restarted.elapsed() < Duration::from_secs(3), "took {:?}", restarted.elapsed());
+    }
+
+    /// A peer that restarts at once is back before its old link times out here. It has forgotten what we
+    /// told it, so the app has to hear that this is a new link.
+    #[tokio::test]
+    async fn a_replaced_link_is_a_new_connection() {
+        let ((a, _a_rx), (b, mut b_rx)) = paired().await;
+        while b_rx.try_recv().is_ok() {}
+        a.dial(b.fingerprint(), addr(&b)).await.unwrap();
+        next(&mut b_rx, |e| *e == Event::Disconnected(a.fingerprint().to_owned())).await;
+        next(&mut b_rx, |e| *e == Event::Connected(a.fingerprint().to_owned())).await;
+        assert!(b.rtt(a.fingerprint()).is_some());
     }
 
     #[tokio::test]
