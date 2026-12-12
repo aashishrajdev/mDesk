@@ -570,3 +570,45 @@ and never in the repo. A README install section with first-launch steps for unsi
 ### Checkpoint: Done
 - [ ] Every plan.md target is met or explained
 - [ ] v1 tagged
+
+### Task 32: A computer's screen on an iPad, iPhone or Android device, with touch
+**Description:** The computer captures a screen, encodes it as H.264 in hardware and sends it over the link. The
+device decodes it in hardware and sends touches back as places on that screen. It starts with Mac and iPad.
+
+**Acceptance criteria:**
+- [ ] The Mac's screen shows up on the iPad within 1 s, at 60 pictures a second and ≤ 100 ms behind on Wi-Fi 5
+- [ ] A tap clicks where the finger is, a drag drags, two fingers scroll, a long press right-clicks
+- [ ] The same on an iPhone and on Android, and from Windows and Linux
+- [ ] The computer shows that its screen is being watched, and one click stops it
+
+**Verification:** core test for the stream; a measured delay; manual on real devices.
+**Dependencies:** 14, 22, 49
+**Files:** `crates/core/src/{proto.rs,session.rs}`, `apps/desktop/src-tauri/src/screen/`, `apps/ios/`, `apps/android/`
+**Scope:** L per system: Mac, then Windows, then Linux
+
+### Task 33: That screen as an extra monitor
+**Description:** The computer gets a second screen of the device's own size, and Task 32 shows that one.
+
+**Acceptance criteria:**
+- [ ] macOS: windows can be dragged onto the iPad, and it looks sharp *(the second screen itself works on 27.0)*
+- [ ] Windows: the same, with the Virtual Display Driver. mDesk asks before it installs it
+- [ ] Linux: the same on GNOME and KDE with Wayland. On X11, only the screen that is already there
+- [ ] When the link drops, the extra screen goes away and its windows come back
+
+**Verification:** Manual on each system.
+**Dependencies:** 32
+**Files:** `apps/desktop/src-tauri/src/screen/`
+**Scope:** L
+
+### Task 51: An iPhone's or iPad's notifications on the computer
+**Description:** iOS gives its notifications to paired Bluetooth accessories (ANCS), not to apps. The computer acts as
+one. Find out first whether Windows and macOS let an app do this.
+
+**Acceptance criteria:**
+- [ ] A notification shows up on the computer within 2 s, also while mDesk is closed on the iPhone
+- [ ] Swiping it away on one side does so on the other
+
+**Verification:** Manual with a real iPhone or iPad. The simulator has no Bluetooth.
+**Dependencies:** 18
+**Files:** `apps/desktop/src-tauri/src/`
+**Scope:** L

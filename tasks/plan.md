@@ -163,8 +163,8 @@ passed yet.
 
 ### Phase 6: Screens
 - [ ] Task 31: See and use another computer's screen in a window
-- [ ] Task 32: A computer's screen on a phone or tablet
-- [ ] Task 33: A phone, tablet or computer as an extra monitor
+- [ ] Task 32: A computer's screen on an iPad, iPhone or Android device, with touch (next; Mac and iPad first)
+- [ ] Task 33: That screen as an extra monitor, on Mac, Windows and Linux
 
 ### Phase 7: Sound and camera
 - [ ] Task 34: Hear one device's sound on another
@@ -175,7 +175,7 @@ passed yet.
 - [ ] Task 37: Clipboard: skip passwords, and a searchable history
 - [ ] Task 38: Pointer: lock it to one screen, choose the shortcut, swap Ctrl and Cmd, speed
 - [ ] Task 39: Drag files across the screen edge, and a folder kept the same everywhere
-- [ ] Task 40: See each other's notifications
+- [ ] Task 40: See each other's notifications, and an Android phone's on the iPad while mDesk is open there
 - [ ] Task 41: Lock, sleep and wake another computer, and change its volume
 - [ ] Task 42: Open the tab or document from the other computer here
 - [ ] Task 43: A terminal on the other computer (off until switched on there)
@@ -186,6 +186,7 @@ passed yet.
 - [ ] Task 46: Media controls both ways
 - [ ] Task 47: Phone as presenter, gamepad and a board of shortcut buttons
 - [ ] Task 48: One app in a window of its own, from a phone or another computer
+- [ ] Task 51: An iPhone's or iPad's notifications on the computer, over Bluetooth
 
 ### Phase 10: Polish and proof
 - [ ] Task 26: Works without shared Wi-Fi (phone hotspot or USB tethering)
@@ -219,10 +220,10 @@ and the screen stream (Task 23) to take about twice their share.
 | Phone makers' battery savers (Xiaomi, Samsung and others) kill the background service | Med | Task 27 walks the user through the battery exemption. |
 | The network blocks mDNS (guest or office Wi-Fi with client isolation) | Med | Manual IP entry (Task 6). Phone hotspot (Task 26). |
 | The Play Store doesn't allow SMS and call permissions for apps like this | Low | Distribute the APK directly, which fits "install on your device". |
-| An extra monitor (Task 33) needs a virtual display driver on Windows, and an unofficial macOS interface | High | Use an existing signed open-source driver on Windows. Try both before building the rest. |
+| An extra monitor (Task 33) needs a virtual display driver on Windows, and an unofficial macOS interface | High | macOS 27.0: tried, a second screen of 1180 × 820 comes and goes cleanly (2026-12-12). Windows: an existing signed open-source driver, not tried yet. Linux: the ScreenCast portal's virtual monitor, on Wayland only; KDE has been fixed to 1920 × 1080. |
 | A webcam for other apps (Task 36) needs a signed system extension on macOS | High | Wait for the Apple Developer ID. Windows 11 and Linux work without one. |
 | A web page that types on your computer is a target on shared Wi-Fi | High | Only HTTPS, a one-time code, a token per phone, and nothing listens unless a phone is paired or the code is showing. What is left: on the very first visit the browser can't tell our certificate from an impostor's, so the README says to pair on a network you trust. |
-| iOS lets no app read texts, calls or other apps' notifications | Med | Say so in the app. It affects every app like this. |
+| iOS lets no app read texts, calls or other apps' notifications | Med | Say so in the app. Notifications have one other way: Apple's Bluetooth service for accessories (ANCS), which works from Linux. Task 51 finds out about Windows and the Mac. |
 | Large scope | High | Every checkpoint leaves a usable app. Stop at any checkpoint and still have something that works. |
 
 ## Open questions
