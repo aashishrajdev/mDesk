@@ -581,7 +581,7 @@ device decodes it in hardware and sends touches back as places on that screen. I
       about 1 s. Not measured on a real iPad over Wi-Fi.)*
 - [x] A tap clicks where the finger is, a drag drags, two fingers scroll, a long press right-clicks *(In the simulator:
       the Mac hears the right places. Not tried with a real pointer.)*
-- [ ] The same on an iPhone and on Android, and from Windows and Linux *(Android: built, not tried on a phone yet)*
+- [ ] The same on an iPhone and on Android, and from Windows and Linux *(Android: works on a Nothing phone with Android 17: upright, sideways, closed and opened again. With a window that moves 60 times a second, about 58 pictures a second arrive and 49 are shown, because some arrive two at a time. Not checked: clicks and typing)*
 - [x] The computer shows that its screen is being watched, and one click stops it
 
 **Verification:** core test for the stream; a measured delay; manual on real devices.

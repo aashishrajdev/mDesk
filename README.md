@@ -277,7 +277,7 @@ The look is described in [docs/design.md](docs/design.md).
 | Its share button and its screen on the computer | Planned |
 | Texts and calls on the computer | Planned |
 | The iPad as an extra touch screen for a Mac | Built, tested in the simulator only |
-| The same on an Android phone or tablet | Built, not tried on a phone yet |
+| The same on an Android phone or tablet | Works on one phone (Android 17) |
 | The same with iPhone, Windows and Linux | **Next** |
 | Sound, camera and microphone between devices | Planned |
 
