@@ -13,7 +13,8 @@
   <img alt="macOS" src="https://img.shields.io/badge/macOS-Apple%20silicon%20%7C%20Intel-ff5a1f?labelColor=0b0c0e">
   <img alt="Windows" src="https://img.shields.io/badge/Windows-x64-ff5a1f?labelColor=0b0c0e">
   <img alt="Linux" src="https://img.shields.io/badge/Linux-X11%20%7C%20Wayland-ff5a1f?labelColor=0b0c0e">
-  <img alt="Phones and tablets join in their browser" src="https://img.shields.io/badge/phones%20%26%20tablets-in%20the%20browser-5c6068?labelColor=0b0c0e">
+  <img alt="Android 10 or newer" src="https://img.shields.io/badge/Android-10%2B-ff5a1f?labelColor=0b0c0e">
+  <img alt="iPhone and iPad join in their browser" src="https://img.shields.io/badge/iPhone%20%26%20iPad-in%20the%20browser-5c6068?labelColor=0b0c0e">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-5c6068?labelColor=0b0c0e"></a>
 </p>
 
@@ -33,8 +34,8 @@
 <p align="center"><sub>Your devices, placed the way they stand on your real desk. Shown with sample devices.</sub></p>
 
 > [!NOTE]
-> **mDesk is in early development.** Everything below marked "Built" passes its automated tests on Windows
-> and Linux, but has not been tried between two real computers, or on a real phone, yet. If you try it, please
+> **mDesk is in early development.** Everything below marked "Built" passes its automated tests, but has
+> had little time on real devices. The newest parts, a phone's notifications and screen, have had none yet. If you try it, please
 > [tell us what happened](https://github.com/aashishrajdev/mDesk/issues).
 
 <table>
@@ -55,6 +56,8 @@ and it keeps going on the next screen, with your keyboard following along. Push 
 
 - Clicks land where you aimed them, even when the network hiccups.
 - If the connection drops, no key stays stuck, and you get your mouse back within about a second.
+- Shortcuts follow your hands. On a Mac keyboard, `Cmd` + `C` copies on Windows too. On a PC keyboard,
+  `Ctrl` + `C` copies on the Mac. `Cmd` + `Tab` and `Alt` + `Tab` switch windows on either one.
 - `Ctrl` + `Alt` + `Esc` brings the pointer back from anywhere.
 
 ### One clipboard
@@ -66,9 +69,19 @@ Copy on one computer, paste on the other. Text and images both work. Each device
 Drag files onto a device on your desk, or pick them with the **Send files** button. You see the progress, you can
 cancel, and each file is checked on arrival before it shows up in `Downloads/mDesk`.
 
-### Your phone and tablet, with nothing to install
+### Your Android phone, on your desk
 
-Scan a code with an iPhone, an iPad or an Android phone, and mDesk opens in its browser:
+The [Android app](#get-mdesk) pairs by scanning a code, and stays linked while it's closed:
+
+- **Notifications** show up on the computer. Read them, answer them or clear them there.
+- **The phone's screen** opens in a window on the computer. Click to tap, drag to swipe, type to write. The phone
+  asks you first, every time.
+- **Photos, files and copied text** go both ways. **Share** in any app sends to the computer.
+- **The phone is a trackpad and keyboard** for the computer.
+
+### iPhone, iPad, or no app
+
+Scan the same code with the camera, and mDesk opens in the browser:
 
 - The screen becomes a **trackpad**: tap to click, two fingers to scroll. What you type shows up on the
   computer.
@@ -81,9 +94,6 @@ Scan a code with an iPhone, an iPad or an Android phone, and mDesk opens in its 
 <td width="50%"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/phone-share-light.png"><img src="docs/images/phone-share-dark.png" alt="The files and text page on a phone: a button to choose photos or files, two files to save, and a text box to copy to and from the computer."></picture></td>
 </tr>
 </table>
-
-An Android app comes next, for what a web page can't do: notifications, texts, calls, and the phone's screen
-on your computer.
 
 ## Get mDesk
 
@@ -98,6 +108,9 @@ Every change to the code builds fresh installers for all systems:
 | Mac with Intel | `mdesk-mac-x64` | `.dmg` |
 | Windows | `mdesk-windows-x64` | installer |
 | Linux | `mdesk-linux-x64` | `.deb` and `.AppImage` |
+
+**For Android,** download the APK from the [releases](https://github.com/aashishrajdev/mDesk/releases) on your phone
+and open it. It needs Android 10 or newer. Install the same version on the phone and the computers.
 
 The apps aren't signed yet, so your system warns you the first time:
 
@@ -134,10 +147,15 @@ npm run tauri build    # make an installer
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/pair-light.png">
-  <img src="docs/images/pair-dark.png" width="100%" alt="The pairing panel, with a large 6-digit code that expires in 60 seconds, a QR code for phones, and a field to type the code from the other computer.">
+  <img src="docs/images/pair-dark.png" width="100%" alt="The pairing panel, with a 6-digit code, a QR code for phones, and a field to type the code from the other computer.">
 </picture>
 
-**For a phone or tablet:**
+**For an Android phone,** install the app, tap **Scan to pair** and point it at the QR code under **Pair a device**. Then
+choose on the phone what goes to the computer. For notifications, and for clicking on the phone's screen, Android
+asks you to allow mDesk in its settings. If that switch is greyed out, open **App info** for mDesk, then the three
+dots, then **Allow restricted settings**.
+
+**For an iPhone, an iPad, or without the app:**
 
 1. Click **Pair a device** on the computer, and scan the QR code with the phone's camera.
 2. The browser warns you once, because your computer made its own certificate. On an iPhone or iPad, tap
@@ -154,11 +172,13 @@ in the pairing panel.
 ## Private by design
 
 - **Encrypted end to end,** with TLS 1.3. A device only talks to devices you paired with it.
-- **The pairing code works once,** expires after a minute, and three wrong guesses lock pairing for 60
+- **The pairing code works once,** expires after two minutes, and three wrong guesses lock pairing for 60
   seconds. Between computers it never travels over the network.
 - **Phones are the exception to check.** A browser can't prove that the page comes from your computer the
   first time, which is why it warns you. So pair phones on a network you trust. After that, a new warning
   means something is wrong: don't go on.
+- **Notifications are private.** They go only to computers you paired, only while the switch for that computer is on,
+  and no computer stores them. Android hides one-time codes from apps like this one.
 - **Nothing is collected.** No account, no analytics.
 
 > [!IMPORTANT]
@@ -179,6 +199,7 @@ datagrams, everything else uses reliable streams.</sub>
 | --- | --- |
 | [`crates/core`](crates/core): discovery, pairing, the encrypted link, input, clipboard, files | Rust, [quinn](https://github.com/quinn-rs/quinn) |
 | [`apps/desktop`](apps/desktop): the app for Mac, Windows and Linux | [Tauri 2](https://tauri.app), Svelte |
+| [`apps/android`](apps/android): the app for Android phones and tablets | Kotlin, Jetpack Compose |
 
 The look is described in [docs/design.md](docs/design.md).
 
@@ -191,8 +212,11 @@ The look is described in [docs/design.md](docs/design.md).
 | Send files, with progress and cancel | Built |
 | Share one mouse and keyboard across Mac, Windows and Linux | Built |
 | iPhone, iPad and Android in the browser: files, text, trackpad | Built |
+| Android app: files, copied text, trackpad, notifications with answers | Built |
+| The phone's screen on the computer, with mouse and keyboard | Built |
 | Test it all on real desks | **Next** |
-| Android app: clipboard, files, notifications, texts and calls | Planned |
+| iPad and iPhone app | Planned |
+| Texts and calls on the computer | Planned |
 | Screens: use another device's screen, or make it an extra monitor | Planned |
 | Sound, camera and microphone between devices | Planned |
 

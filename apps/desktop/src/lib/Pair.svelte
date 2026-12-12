@@ -8,7 +8,7 @@
   // `to`: fingerprint of the nearby device to pair with, or "" for one typed in by address.
   let { me, devices, to = $bindable() }: { me: Me; devices: Nearby[]; to: string } = $props();
 
-  const LIFETIME = 60; // seconds a code is shown, as the design promises
+  const LIFETIME = 120; // seconds a code is shown: enough to find the phone and open its camera
   let code = $state("");
   // The page for phones: its address and a QR code with the code in it, or why there is none.
   let web = $state<{ url: string; qr: string } | { error: string }>();
@@ -61,34 +61,33 @@
 <div>
   <div class="label">Pair</div>
   <h2 id="panel-title">Pair with {target?.name ?? "a device"}</h2>
-  <p class="muted">
-    Type this code on {there}, under Pair a device. It works once and expires in a minute.
-  </p>
 </div>
 
 {#if code}
-  <p class="code mono">
-    {#each [...code] as digit, i}<span class:gap={i === 3}>{digit}</span>{/each}
-  </p>
-  <div class="wait">
-    <div class="bar" aria-hidden="true"><div style:width="{(left / LIFETIME) * 100}%"></div></div>
-    <span class="label">Waiting · {left} s</span>
-  </div>
   {#if web && "url" in web}
     <div class="phone">
-      <img src="data:image/svg+xml,{encodeURIComponent(web.qr)}" width="148" height="148" alt="QR code of the page for phones" />
-      <div>
-        <h3>iPhone, iPad or Android</h3>
-        <p class="muted">
-          Scan this with the camera. The browser warns once, because this computer made its own certificate: choose
-          Show Details or Advanced, then go on to the page.
-        </p>
-      </div>
+      <img src="data:image/svg+xml,{encodeURIComponent(web.qr)}" width="200" height="200" alt="QR code to pair a phone or tablet" />
+      <h3>Phone or tablet: scan this</h3>
+      <p class="muted">
+        <b>Android:</b> open the mDesk app and tap Scan a code.<br />
+        <b>iPhone, iPad, or no app:</b> use the camera. The browser warns once, because this computer made its own
+        certificate: choose Show Details or Advanced, then go on to the page.
+      </p>
       <p class="label">Or open {web.url}</p>
     </div>
   {:else if web}
     <p class="error">{web.error}</p>
   {/if}
+  <div>
+    <h3>Computer: type this code on {there}</h3>
+    <p class="code mono">
+      {#each [...code] as digit, i}<span class:gap={i === 3}>{digit}</span>{/each}
+    </p>
+  </div>
+  <div class="wait">
+    <div class="bar" aria-hidden="true"><div style:width="{(left / LIFETIME) * 100}%"></div></div>
+    <span class="label">Works once · {left} s</span>
+  </div>
 {:else if left === 0}
   <div class="wait">
     <span class="label">Code expired</span>
@@ -138,7 +137,7 @@
     display: flex;
     gap: var(--space-2);
     justify-content: center;
-    margin: 0;
+    margin: var(--space-3) 0 0;
   }
   .code span {
     flex: 1;
@@ -172,19 +171,17 @@
   }
   .phone {
     display: grid;
-    grid-template-columns: auto 1fr;
-    gap: var(--space-3) var(--space-4);
-    align-items: center;
+    gap: var(--space-2);
+    justify-items: center;
+    text-align: center;
   }
   .phone img {
     border-radius: var(--radius); /* the code stays black on white, or cameras miss it */
   }
   .phone .muted {
-    margin-top: var(--space-2);
     font-size: 13px;
   }
   .phone .label {
-    grid-column: 1 / -1;
     margin: 0;
     text-transform: none;
   }

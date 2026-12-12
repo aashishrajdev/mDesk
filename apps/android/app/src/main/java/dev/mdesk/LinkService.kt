@@ -23,11 +23,15 @@ class LinkService : Service() {
         channel.description = "Shown while mDesk keeps this device linked"
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val clip = PendingIntent.getActivity(
+            this, 1, Intent(this, ClipActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE,
+        )
         val notification = Notification.Builder(this, "link")
             .setSmallIcon(R.drawable.ic_link)
             .setContentTitle("mDesk is linked to your desk")
             .setContentIntent(open)
             .setOngoing(true)
+            .addAction(Notification.Action.Builder(null, "Send what I copied", clip).build())
             .build()
         startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         multicast = getSystemService(WifiManager::class.java).createMulticastLock("mdesk")
@@ -35,7 +39,10 @@ class LinkService : Service() {
         thread { Desk.start(this) }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ScreenService.STOP) ScreenService.stop(this)
+        return START_STICKY
+    }
 
     override fun onDestroy() {
         multicast.release()

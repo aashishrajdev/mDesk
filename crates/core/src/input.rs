@@ -19,7 +19,7 @@ use quinn::{Connection, RecvStream};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use crate::{Error, Node, Result, desk::Remote, proto};
+use crate::{Error, Node, Result, desk::Remote, phone::OneWay, proto};
 
 /// One input event. Positions are global desktop points, origin at the top left.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -161,7 +161,7 @@ async fn write(conn: Connection, enter: Pointer, mut frames: UnboundedReceiver<F
     let mut stream = conn.open_uni().await?;
     // Before files and clipboard content, which wait in streams of priority 0.
     stream.set_priority(1)?;
-    proto::write(&mut stream, &enter).await?;
+    proto::write(&mut stream, &OneWay::Input(enter)).await?;
     while let Some(frame) = frames.recv().await {
         proto::write(&mut stream, &frame).await?;
     }
@@ -196,9 +196,16 @@ impl Node {
     pub(crate) async fn receive_input(self, peer: String, conn: Connection) {
         let from: Arc<str> = peer.into();
         while let Ok(mut stream) = conn.accept_uni().await {
+            let mut at = match proto::read_max::<OneWay<Pointer>>(&mut stream, MAX_FRAME).await {
+                Ok(OneWay::Input(at)) => at,
+                Ok(OneWay::Screen) => {
+                    tokio::spawn(self.clone().receive_screen(from.clone(), stream));
+                    continue;
+                }
+                Err(_) => continue,
+            };
             let Some(inputs) = self.state().inputs.clone() else { continue };
             let emit = |event| _ = inputs.send(Input { from: from.clone(), event });
-            let Ok(mut at) = proto::read_max::<Pointer>(&mut stream, MAX_FRAME).await else { continue };
             if !at.is_valid() {
                 continue;
             }

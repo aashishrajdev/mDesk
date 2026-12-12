@@ -23,7 +23,7 @@ use tokio::{
 };
 
 use crate::{
-    Error, Input, MAX_CLIP, NearbyDevice, Result,
+    Error, Input, MAX_CLIP, NearbyDevice, Picture, Result,
     discovery::Discovery,
     identity::{ALPN_PAIR, ALPN_SESSION, Allow, Identity, peer_fingerprint},
     pairing,
@@ -57,6 +57,8 @@ pub enum Event {
     /// A file transfer moved: once at the start (`done` = 0), then at most every 100 ms.
     /// `incoming` is a file we receive; its `name` is then the sanitized one.
     TransferProgress { id: u64, peer: String, name: String, incoming: bool, done: u64, total: u64 },
+    /// A phone's screen, frame by frame. None ends it.
+    Picture { from: String, picture: Option<Picture> },
     /// A file transfer ended. `Ok` holds the file's path: where it was saved, when incoming.
     TransferEnded { id: u64, result: Result<PathBuf, String> },
 }
@@ -249,7 +251,7 @@ impl Node {
                 // A copy made here, so what arrived before it can no longer come back as an echo.
                 s.clips_in.clear();
             }
-            Message::Side(_) | Message::Screen(_) => {}
+            _ => {}
         }
         self.write_control(fingerprint, message).await
     }
@@ -442,10 +444,8 @@ impl Node {
                         drop(s);
                         node.emit(Event::Message { from: fp.clone(), message: Message::Clipboard(clip) });
                     }
-                    Ok(message @ (Message::Side(_) | Message::Screen(_))) => {
-                        node.emit(Event::Message { from: fp.clone(), message });
-                    }
-                    _ => break,
+                    Ok(Message::Hello { .. }) | Err(_) => break,
+                    Ok(message) => node.emit(Event::Message { from: fp.clone(), message }),
                 }
             }
             let mut s = node.state();

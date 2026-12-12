@@ -1,0 +1,244 @@
+package dev.mdesk
+
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.graphics.Point
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionConfig
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
+import android.view.Display
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.launch
+
+/** Shows the system's question whether the screen may be shared. Android wants that every time. */
+class ScreenActivity : ComponentActivity() {
+    private val ask = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { answer ->
+        val data = answer.data
+        if (answer.resultCode == Activity.RESULT_OK && data != null) {
+            startForegroundService(
+                Intent(this, ScreenService::class.java).putExtra("data", data).putExtra("to", intent.getStringExtra("to")),
+            )
+        }
+        finish()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState != null) return
+        val manager = getSystemService(MediaProjectionManager::class.java)
+        ask.launch(
+            if (Build.VERSION.SDK_INT < 34) manager.createScreenCaptureIntent()
+            else manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay()),
+        )
+    }
+}
+
+/** Sends this screen to a computer as H.264, until either side stops it. */
+class ScreenService : Service() {
+    private val worker = HandlerThread("screen").apply { start() }
+    private val handler = Handler(worker.looper)
+    private var projection: MediaProjection? = null
+    private var display: VirtualDisplay? = null
+    private var codec: MediaCodec? = null
+    private var size = Point()
+
+    @Suppress("DEPRECATION") // the replacement needs Android 13
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val data = intent?.getParcelableExtra<Intent>("data")
+        val to = intent?.getStringExtra("to")
+        // First of all: Android stops an app that takes too long to say that it is in the foreground.
+        startForeground(2, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        if (data == null || to == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        release()
+        val projection = getSystemService(MediaProjectionManager::class.java).getMediaProjection(Activity.RESULT_OK, data) ?: return START_NOT_STICKY
+        this.projection = projection
+        projection.registerCallback(object : MediaProjection.Callback() {
+            override fun onStop() = stopSelf()
+        }, handler)
+        instance = this
+        Desk.scope.launch {
+            try {
+                Core.ask("shareScreen", "fingerprint" to to)
+                Desk.showing(to)
+                handler.post(::start)
+            } catch (e: RuntimeException) {
+                Desk.say("The screen was not shared: ${e.message}")
+                stopSelf()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun notification(): Notification {
+        val channel = NotificationChannel("screen", "Screen sharing", NotificationManager.IMPORTANCE_LOW)
+        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        val stop = PendingIntent.getService(this, 1, Intent(this, LinkService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
+        return Notification.Builder(this, "screen")
+            .setSmallIcon(R.drawable.ic_link)
+            .setContentTitle("Your computer sees this screen")
+            .setOngoing(true)
+            .addAction(Notification.Action.Builder(null, "Stop", stop).build())
+            .build()
+    }
+
+    /** The screen's size, at most 1920 along the long side. Encoders want multiples of 16. */
+    @Suppress("DEPRECATION") // the replacement needs Android 11
+    private fun measure(): Point {
+        val real = Point()
+        getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealSize(real)
+        val scale = minOf(1.0, 1920.0 / maxOf(real.x, real.y))
+        return Point((real.x * scale / 16).toInt() * 16, (real.y * scale / 16).toInt() * 16)
+    }
+
+    private fun start() {
+        val projection = projection ?: return
+        try {
+            size = measure()
+            val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, size.x, size.y).apply {
+                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                setInteger(MediaFormat.KEY_BIT_RATE, 8_000_000)
+                setInteger(MediaFormat.KEY_FRAME_RATE, 60)
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 10)
+                setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0) // they would have to wait for later ones
+                setInteger(MediaFormat.KEY_PRIORITY, 0)
+                // A still screen makes no new pictures. Without these, the last ones would stay blurred.
+                setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 200_000)
+            }
+            val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            this.codec = codec
+            codec.setCallback(Output(size), handler)
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            val surface = codec.createInputSurface()
+            val old = display
+            if (old == null) {
+                display = projection.createVirtualDisplay(
+                    "mDesk", size.x, size.y, resources.displayMetrics.densityDpi,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, handler,
+                )
+            } else {
+                old.resize(size.x, size.y, resources.displayMetrics.densityDpi)
+                old.surface = surface
+            }
+            codec.start()
+        } catch (e: Exception) {
+            Desk.say("The screen can't be shared: ${e.message}")
+            stopSelf()
+        }
+    }
+
+    private inner class Output(private val size: Point) : MediaCodec.Callback() {
+        /** How to decode: every key picture starts with it, so a computer can join at any of them. */
+        private var head = ByteArray(0)
+
+        override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
+            val buffer = codec.getOutputBuffer(index) ?: return
+            buffer.position(info.offset).limit(info.offset + info.size)
+            val bytes = ByteArray(info.size).also(buffer::get)
+            codec.releaseOutputBuffer(index, false)
+            if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
+                head = bytes
+                return
+            }
+            if (bytes.isEmpty()) return
+            val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
+            when (Core.picture(if (key) head + bytes else bytes, size.x, size.y, key, info.presentationTimeUs)) {
+                0 -> refresh()
+                -1 -> stopSelf()
+            }
+        }
+
+        override fun onInputBufferAvailable(codec: MediaCodec, index: Int) = Unit
+
+        override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) = Unit
+
+        override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) = stopSelf()
+    }
+
+    /** Asks the encoder for a picture that can be decoded without the ones before it. */
+    fun refresh() {
+        val _ = runCatching { codec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }) }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        handler.post {
+            if (display != null && measure() != size) {
+                display?.surface = null
+                codec?.release()
+                start()
+            }
+        }
+    }
+
+    private fun release() {
+        display?.release()
+        codec?.release()
+        projection?.stop()
+        display = null
+        codec = null
+        projection = null
+    }
+
+    override fun onDestroy() {
+        instance = null
+        Desk.showing(null)
+        Desk.scope.launch { val _ = runCatching { Core.ask("stopScreen") } }
+        handler.post {
+            release()
+            worker.quitSafely()
+        }
+    }
+
+    override fun onBind(intent: Intent?) = null
+
+    companion object {
+        const val STOP = "dev.mdesk.STOP_SCREEN"
+        var instance: ScreenService? = null
+            private set
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, ScreenService::class.java))
+        }
+
+        /** Asks here when the app is open. Otherwise Android only allows a notification. */
+        fun ask(context: Context, to: Device) {
+            val intent = Intent(context, ScreenActivity::class.java).putExtra("to", to.fingerprint).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val touch = TouchService.instance
+            if (Desk.visible || touch != null) return (touch ?: context).startActivity(intent)
+            val manager = context.getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(NotificationChannel("ask", "Questions from your computer", NotificationManager.IMPORTANCE_HIGH))
+            val open = PendingIntent.getActivity(context, 2, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            manager.notify(
+                3,
+                Notification.Builder(context, "ask")
+                    .setSmallIcon(R.drawable.ic_link)
+                    .setContentTitle("${to.name} wants to show this screen")
+                    .setContentText("Tap to decide.")
+                    .setContentIntent(open)
+                    .setAutoCancel(true)
+                    .setTimeoutAfter(60_000)
+                    .build(),
+            )
+        }
+    }
+}

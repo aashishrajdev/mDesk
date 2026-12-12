@@ -131,24 +131,24 @@ passed yet.
 ### Phase 3: Phones and tablets join
 - [x] Task 30: mDesk in a phone's browser: scan a QR code, swap files and text, use it as a trackpad
       (iPhone, iPad, Android, anything with a browser)
-- [ ] Task 15: Android app for phones and tablets (Rust core via JNI, always-on service, pairing)
-- [ ] Task 16: Clipboard between phone and computer
-- [ ] Task 17: Files between phone and computer (share sheet)
+- [x] Task 15: Android app for phones and tablets (Rust core via JNI, always-on service, pairing)
+- [x] Task 16: Clipboard between phone and computer
+- [x] Task 17: Files between phone and computer (share sheet)
 
 ### Checkpoint D: The phone pairs with Mac, Windows and Linux and shares the clipboard and files
 
 ### Phase 4: Phone notifications, texts and calls
-- [ ] Task 18: Phone notifications appear on the computer
-- [ ] Task 19: Reply to notifications from the computer
+- [x] Task 18: Phone notifications appear on the computer
+- [x] Task 19: Reply to notifications from the computer
 - [ ] Task 20: Read and send texts from the computer
 - [ ] Task 21: Calls: alert, answer, decline and dial from the computer
 
 ### Checkpoint E: You can work for a day without picking up the phone
 
 ### Phase 5: Phone screen on the computer
-- [ ] Task 22: Decode test: WebCodecs H.264 in all three webviews
-- [ ] Task 23: Stream the phone screen (MediaProjection and hardware H.264)
-- [ ] Task 24: Control the phone from the computer
+- [ ] Task 22: Decode test: WebCodecs H.264 in all three webviews (works on macOS)
+- [x] Task 23: Stream the phone screen (MediaProjection and hardware H.264)
+- [x] Task 24: Control the phone from the computer
 - [ ] Task 25: Adaptive quality, and stop when the window is hidden
 
 ### Checkpoint F: The phone's screen is usable from the computer
@@ -195,7 +195,7 @@ passed yet.
 
 ## Time estimate
 
-There are 47 tasks, and 13 are built. One task is about one focused session: 1–3 hours of agent work,
+There are 47 tasks, and 20 are built. One task is about one focused session: 1–3 hours of agent work,
 plus your testing on the real devices. At one task a day the rest is 7–10 weeks. Task 4 (design) can run
 alongside Task 2. Expect Wayland input (Task 13)
 and the screen stream (Task 23) to take about twice their share.

@@ -1,6 +1,7 @@
 mod clipboard;
 mod input;
 mod net;
+mod phones;
 mod saved;
 mod sharing;
 mod transfers;
@@ -31,7 +32,9 @@ fn open_window(app: &AppHandle) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(transfers::Transfers::default())
+        .manage(phones::Phones::default())
         .invoke_handler(tauri::generate_handler![
             core_version,
             clipboard::share_clipboard,
@@ -44,6 +47,11 @@ pub fn run() {
             net::close_pairing,
             net::pair,
             net::unpair,
+            phones::answer_notice,
+            phones::notices,
+            phones::open_screen,
+            phones::touch_screen,
+            phones::watch_screen,
             sharing::set_side,
             transfers::pick_files,
             transfers::send_files,
@@ -69,7 +77,11 @@ pub fn run() {
         .on_window_event(|window, event| {
             // A pairing code left showing in a closed window would keep accepting guesses.
             if let WindowEvent::Destroyed = event {
-                let _ = net::close_pairing(window.app_handle().clone(), window.state());
+                if window.label() == "main" {
+                    let _ = net::close_pairing(window.app_handle().clone(), window.state());
+                } else {
+                    window.state::<phones::Phones>().closed(window.app_handle(), window.label());
+                }
             }
         })
         .build(tauri::generate_context!())

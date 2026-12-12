@@ -9,11 +9,22 @@ export type Peer = {
   addr: string;
   rtt: number | null;
   clipboard: boolean;
+  /** How many notifications of a phone wait here. */
+  notices?: number;
   /** Where it sits, to share the mouse and keyboard, and whether it can take them now. */
   input: { side: Side | null; ready: boolean } | null;
   /** A phone or tablet that uses the page: whether that is open, how many files wait there for a
       tap, and whether this computer lets it move the pointer. */
   web?: { connected: boolean; waiting: number; input: boolean };
+};
+export type Notice = {
+  key: string;
+  app: string;
+  title: string;
+  text: string;
+  time: number;
+  reply: boolean;
+  icon: number[]; // a PNG
 };
 export type Nearby = { name: string; kind: Kind; fingerprint: string; addr: string; version: number };
 /** All files going one way between this device and a peer. */
@@ -43,7 +54,8 @@ export const linked = (p: Peer) => (p.web ? p.web.connected : p.rtt != null);
 export function linkText(p: Peer) {
   if (p.web?.waiting) return `${files(p.web.waiting)} to save there`;
   if (p.web) return p.web.connected ? "Linked" : "Page not open";
-  return p.rtt == null ? "Not connected" : ms(p.rtt);
+  if (p.rtt == null) return "Not connected";
+  return p.notices ? `${ms(p.rtt)} · ${p.notices} new` : ms(p.rtt);
 }
 
 const files = (n: number) => (n === 1 ? "1 file" : `${n} files`);

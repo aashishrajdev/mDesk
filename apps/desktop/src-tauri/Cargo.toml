@@ -1,6 +1,6 @@
 [package]
 name = "mdesk"
-version = "0.1.0"
+version = "0.2.0"
 description = "mDesk: your computers and phone as one desk"
 edition = "2024"
 license = "MIT"
@@ -8,7 +8,6 @@ license = "MIT"
 [lib]
 # The `_lib` suffix keeps the lib name distinct from the bin name (cargo#8519 on Windows).
 name = "mdesk_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -22,6 +21,7 @@ arboard = "3.7"
 clipboard-master = "4.1"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
 # The page for phones (web.rs).
 bytes = "1"
 futures-util = { version = "0.3", default-features = false }

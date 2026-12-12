@@ -1,0 +1,209 @@
+//! What only phones have: a touch screen to use as a trackpad, notifications, and a screen to mirror.
+
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering::Relaxed},
+};
+
+use quinn::RecvStream;
+use serde::{Deserialize, Serialize};
+use tokio::sync::mpsc::{Receiver, Sender, channel, error::TrySendError};
+
+use crate::{Button, Error, Event, Node, Result, proto};
+
+/// What a finger did on a phone that is a trackpad and keyboard for a computer.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Act {
+    Move(f64, f64),
+    Scroll(i32, i32),
+    Down(Button),
+    Up(Button),
+    /// Evdev codes, pressed in this order, then let go of.
+    Keys(Vec<u16>),
+    /// The same, ending with the key of a character.
+    Combo(Vec<u16>, char),
+    Text(String),
+}
+
+/// A notification on a phone.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Notice {
+    /// The phone's name for it. The same key again replaces it.
+    pub key: String,
+    pub app: String,
+    pub title: String,
+    pub text: String,
+    /// Milliseconds since 1970.
+    pub time: u64,
+    /// Whether it can be answered with text.
+    pub reply: bool,
+    /// It appeared just now. False for what was there when the link came up.
+    pub fresh: bool,
+    /// A small PNG.
+    pub icon: Vec<u8>,
+}
+
+/// A finger on the mirrored screen. Positions are shares of its width and height.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Touch {
+    /// Down at the first point, along the others, then up. Takes this many milliseconds.
+    Stroke(Vec<(f32, f32)>, u32),
+    Text(String),
+    Backspace,
+    Enter,
+    Back,
+    Home,
+    Recents,
+}
+
+/// One compressed frame of a phone's screen: H.264 with start codes (Annex B).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Picture {
+    pub width: u16,
+    pub height: u16,
+    /// Can be decoded without the ones before it.
+    pub key: bool,
+    /// Microseconds, from any start.
+    pub time: u64,
+    pub data: Vec<u8>,
+}
+
+/// Every stream that goes one way starts with this.
+#[derive(Serialize, Deserialize)]
+pub(crate) enum OneWay<P> {
+    /// A turn of mouse and keyboard, and where the pointer starts.
+    Input(P),
+    Screen,
+}
+
+/// About a quarter of a second. More waiting only makes the picture older.
+const WAITING: usize = 8;
+
+/// Our screen, on its way to one computer. Dropping it ends the stream.
+pub struct ScreenSender {
+    pictures: Sender<Picture>,
+    /// Pictures were left out, so the next one has to be a key picture.
+    broken: AtomicBool,
+}
+
+impl ScreenSender {
+    /// Never blocks. False asks for a key picture soon: the link was too slow for this one.
+    pub fn send(&self, picture: Picture) -> Result<bool> {
+        if self.broken.load(Relaxed) && !picture.key {
+            return Ok(false);
+        }
+        match self.pictures.try_send(picture) {
+            Ok(()) => {
+                self.broken.store(false, Relaxed);
+                Ok(true)
+            }
+            Err(TrySendError::Full(_)) => {
+                self.broken.store(true, Relaxed);
+                Ok(false)
+            }
+            Err(TrySendError::Closed(_)) => Err(Error::NotConnected),
+        }
+    }
+}
+
+impl Node {
+    /// Starts sending our screen to a connected computer.
+    pub fn share_screen(&self, fingerprint: &str) -> Result<ScreenSender> {
+        let conn = self.conn(fingerprint).ok_or(Error::NotConnected)?;
+        let (pictures, mut queue): (_, Receiver<Picture>) = channel(WAITING);
+        self.runtime().spawn(async move {
+            let mut stream = conn.open_uni().await?;
+            // After clicks and messages, before files.
+            stream.set_priority(0)?;
+            proto::write(&mut stream, &OneWay::<()>::Screen).await?;
+            loop {
+                let picture = tokio::select! {
+                    // The computer closed the window.
+                    _ = stream.stopped() => return Ok(()),
+                    picture = queue.recv() => picture,
+                };
+                let Some(picture) = picture else { break };
+                proto::write(&mut stream, &picture).await?;
+            }
+            let _ = stream.finish();
+            Ok::<_, Error>(())
+        });
+        Ok(ScreenSender { pictures, broken: AtomicBool::new(false) })
+    }
+
+    /// Passes on a phone's screen until it ends.
+    pub(crate) async fn receive_screen(self, from: Arc<str>, mut stream: RecvStream) {
+        while let Ok(picture) = proto::read_max::<Picture>(&mut stream, 4 << 20).await {
+            self.emit(Event::Picture { from: from.to_string(), picture: Some(picture) });
+        }
+        self.emit(Event::Picture { from: from.to_string(), picture: None });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        Message,
+        test_util::{next, paired},
+    };
+
+    fn picture(key: bool, time: u64) -> Picture {
+        Picture { width: 1080, height: 2400, key, time, data: vec![7; 20_000] }
+    }
+
+    #[tokio::test]
+    async fn a_screen_arrives_in_order_and_ends() {
+        let ((a, _a_rx), (b, mut b_rx)) = paired().await;
+        let screen = a.share_screen(b.fingerprint()).unwrap();
+        for i in 0..5 {
+            assert!(screen.send(picture(i == 0, i)).unwrap());
+        }
+        for i in 0..5 {
+            let e = next(&mut b_rx, |e| matches!(e, Event::Picture { .. })).await;
+            assert!(matches!(e, Event::Picture { picture: Some(p), .. } if p == picture(i == 0, i)));
+        }
+        drop(screen);
+        next(&mut b_rx, |e| matches!(e, Event::Picture { picture: None, .. })).await;
+
+        // The mouse and keyboard use the same kind of stream.
+        let inputs = b.inputs();
+        drop(a.control(b.fingerprint(), 3.0, 4.0).unwrap());
+        let first = tokio::task::spawn_blocking(move || inputs.recv().unwrap()).await.unwrap();
+        assert!(first.event.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_slow_link_skips_to_the_next_key_picture() {
+        let (pictures, mut queue) = channel(1);
+        let screen = ScreenSender { pictures, broken: AtomicBool::new(false) };
+        assert!(screen.send(picture(true, 0)).unwrap());
+        assert!(!screen.send(picture(false, 1)).unwrap(), "no room");
+        queue.recv().await.unwrap();
+        assert!(!screen.send(picture(false, 2)).unwrap(), "room, but it builds on the one that was left out");
+        assert!(screen.send(picture(true, 3)).unwrap());
+        assert_eq!(queue.recv().await.unwrap().time, 3);
+        drop(queue);
+        assert!(screen.send(picture(true, 4)).is_err());
+    }
+
+    #[tokio::test]
+    async fn phone_messages_arrive() {
+        let ((a, _a_rx), (b, mut b_rx)) = paired().await;
+        let notice = Notice {
+            key: "0|chat|1".into(), app: "Chat".into(), title: "Ana".into(), text: "Lunch?".into(),
+            time: 1, reply: true, fresh: true, icon: vec![1, 2],
+        };
+        for message in [
+            Message::Notice(notice),
+            Message::Acts(vec![Act::Move(1.0, -2.5), Act::Combo(vec![29], 'c')]),
+            Message::Touch(Touch::Stroke(vec![(0.5, 0.5), (0.5, 0.1)], 200)),
+            Message::Answer { key: "0|chat|1".into(), text: Some("Yes!".into()) },
+        ] {
+            a.send(b.fingerprint(), &message).await.unwrap();
+            next(&mut b_rx, |e| matches!(e, Event::Message { message: m, .. } if *m == message)).await;
+        }
+    }
+}

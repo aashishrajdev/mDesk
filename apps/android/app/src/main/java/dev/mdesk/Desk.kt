@@ -12,7 +12,9 @@ import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -29,6 +31,10 @@ data class Device(
     /** Milliseconds to it and back. Null while it is not connected. */
     val rtt: Double? = null,
     val outdated: Boolean = false,
+    /** What the user switched on for it. */
+    val clipboard: Boolean = true,
+    val notices: Boolean = true,
+    val touch: Boolean = true,
 )
 
 data class Transfer(
@@ -51,6 +57,10 @@ data class State(
     /** Fingerprint of a device that was just paired, so its panel opens. */
     val paired: String? = null,
     val error: String? = null,
+    /** The computer that sees this screen now. */
+    val showing: String? = null,
+    /** Computers whose system doesn't let mDesk click and type yet. */
+    val blocked: Set<String> = emptySet(),
 )
 
 /** What the app knows about the other devices. Lives as long as the process, like the core. */
@@ -59,6 +69,24 @@ object Desk {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var context: Context
     private val outdated = mutableSetOf<String>()
+
+    /** Whether the app is in front. */
+    var visible = false
+
+    fun devices() = state.value.devices.filter { it.paired }
+
+    fun say(error: String?) = state.update { it.copy(error = error) }
+
+    fun showing(to: String?) = state.update { it.copy(showing = to) }
+
+    private fun settings() = context.getSharedPreferences("devices", Context.MODE_PRIVATE)
+
+    /** Everything is on until the user switches it off for a computer. */
+    fun switch(device: Device, what: String, on: Boolean) {
+        settings().edit().putBoolean("$what:${device.fingerprint}", on).apply()
+        refresh()
+        if (what == "notices" && on) NoticeService.instance?.sendAll(device.fingerprint)
+    }
 
     /** Not on the main thread: it makes a key on the first run. */
     fun start(context: Context) {
@@ -83,7 +111,11 @@ object Desk {
 
     private fun devices(list: JSONArray, paired: Boolean) = List(list.length()) { i ->
         val d = list.getJSONObject(i)
+        val on = { what: String -> settings().getBoolean("$what:${d.getString("fingerprint")}", true) }
         Device(
+            clipboard = on("clipboard"),
+            notices = on("notices"),
+            touch = on("touch"),
             name = d.getString("name"),
             kind = d.getString("kind"),
             fingerprint = d.getString("fingerprint"),
@@ -101,12 +133,95 @@ object Desk {
             when (e.getString("type")) {
                 "progress" -> return@launch progress(e)
                 "ended" -> return@launch ended(e)
-                "text" -> return@launch copy(e.getString("text"))
+                "text" -> return@launch if (known(fingerprint)?.clipboard == true) copy(e.getString("text")) else Unit
+                "answer" -> return@launch answer(e)
+                "mirror" -> return@launch mirror(fingerprint, e.getBoolean("on"))
+                "touch" -> return@launch if (state.value.showing == fingerprint && known(fingerprint)?.touch == true) {
+                    TouchService.instance?.touch(e.get("touch")) ?: say("To tap here from your computer, switch on mDesk under Accessibility.")
+                } else Unit
+                "blocked" -> return@launch blocked(fingerprint)
                 "outdated" -> outdated += fingerprint
-                "connected" -> outdated -= fingerprint
+                "connected" -> {
+                    outdated -= fingerprint
+                    refresh().join() // it may be new, and its switches decide what it gets
+                    NoticeService.instance?.sendAll(fingerprint)
+                }
+                "unpaired" -> settings().edit().apply { for (what in listOf("clipboard", "notices", "touch")) remove("$what:$fingerprint") }.apply()
                 "paired" -> state.update { it.copy(paired = fingerprint) }
             }
             refresh()
+        }
+    }
+
+    private fun known(fingerprint: String) = devices().find { it.fingerprint == fingerprint }
+
+    private fun answer(e: JSONObject) {
+        if (known(e.getString("fingerprint"))?.notices != true) return
+        val text = if (e.isNull("text")) null else e.getString("text")
+        runCatching { NoticeService.instance?.answer(e.getString("key"), text) }.onFailure { say(it.message) }
+    }
+
+    private fun mirror(fingerprint: String, on: Boolean) {
+        val device = known(fingerprint) ?: return
+        val showing = state.value.showing == fingerprint
+        when {
+            !on -> if (showing) ScreenService.stop(context)
+            showing -> ScreenService.instance?.refresh()
+            else -> ScreenService.ask(context, device)
+        }
+    }
+
+    /** To one computer, or to all that want it. */
+    fun notice(notice: JSONObject, only: String? = null) = tell(only) { Core.ask("notice", "fingerprint" to it, "notice" to notice) }
+
+    fun noticeGone(key: String) = tell(null) { Core.ask("noticeGone", "fingerprint" to it, "key" to key) }
+
+    private fun tell(only: String?, send: suspend (String) -> Unit) {
+        for (d in devices()) {
+            if (d.rtt == null || !d.notices || (only != null && only != d.fingerprint)) continue
+            scope.launch { val _ = runCatching { send(d.fingerprint) } } // gone meanwhile: it hears all of them when it is back
+        }
+    }
+
+    private var unblock: Job? = null
+
+    /** The computer says it again while fingers move, so silence means that it works now. */
+    private fun blocked(fingerprint: String) {
+        state.update { it.copy(blocked = it.blocked + fingerprint) }
+        unblock?.cancel()
+        unblock = scope.launch {
+            delay(8000)
+            state.update { it.copy(blocked = emptySet()) }
+        }
+    }
+
+    private val acts = ArrayDeque<JSONObject>()
+    private var sending = false
+
+    /** Passes on what fingers do on the trackpad. One message at a time keeps the order, and what
+        happens meanwhile goes together in the next. */
+    fun act(to: Device, act: JSONObject?) {
+        val last = acts.lastOrNull()
+        val same = act?.keys()?.next()?.takeIf { last?.has(it) == true }
+        when (same) {
+            "text" -> last!!.put("text", last.getString("text") + act.getString("text"))
+            "move", "scroll" -> {
+                val (sum, more) = last!!.getJSONArray(same) to act.getJSONArray(same)
+                if (same == "move") for (i in 0..1) sum.put(i, sum.getDouble(i) + more.getDouble(i))
+                else for (i in 0..1) sum.put(i, sum.getInt(i) + more.getInt(i))
+            }
+            else -> act?.let(acts::add)
+        }
+        if (sending) return
+        sending = true
+        scope.launch {
+            do {
+                val batch = JSONArray(acts)
+                acts.clear()
+                // Late clicks would land anywhere, so what can't be sent is dropped.
+                runCatching { Core.ask("acts", "fingerprint" to to.fingerprint, "acts" to batch) }.onFailure { acts.clear() }
+            } while (acts.isNotEmpty())
+            sending = false
         }
     }
 
@@ -160,19 +275,19 @@ object Desk {
     suspend fun send(device: Device, shared: Shared) {
         shared.text?.let { Core.ask("sendText", "fingerprint" to device.fingerprint, "text" to it) }
         if (shared.files.isEmpty()) return
-        val copies = withContext(Dispatchers.IO) { shared.files.map(::copyOf) }
-        val answer = JSONObject(Core.ask("sendFiles", "fingerprint" to device.fingerprint, "paths" to JSONArray(copies.map { it.path })))
+        val files = withContext(Dispatchers.IO) { shared.files.map(::copyOf) }
+        val answer = JSONObject(Core.ask("sendFiles", "fingerprint" to device.fingerprint, "paths" to JSONArray(files.map { it.path })))
         val ids = answer.getJSONArray("ids")
-        copies.forEachIndexed { i, file -> sending[ids.getLong(i)] = file }
+        files.forEachIndexed { i, file -> copies[ids.getLong(i)] = file }
         // Small ones may be through already.
         state.value.transfers.filterValues { it.ended }.keys.forEach(::sent)
     }
 
     /** The copies that are still being sent, by transfer. */
-    private val sending = mutableMapOf<Long, File>()
+    private val copies = mutableMapOf<Long, File>()
 
     private fun sent(id: Long) {
-        sending.remove(id)?.parentFile?.deleteRecursively()
+        copies.remove(id)?.parentFile?.deleteRecursively()
     }
 
     private fun outgoing() = File(context.cacheDir, "outgoing")

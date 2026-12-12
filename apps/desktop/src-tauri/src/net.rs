@@ -11,6 +11,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{
     clipboard::Clipboard,
+    phones::{self, Phones},
     sharing::{self, Sharing},
     transfers::Transfers,
     web::{self, Web},
@@ -46,9 +47,12 @@ pub fn start(app: &AppHandle) {
             }
             sharing::start(app, &node);
             web::start(app, &node, &name);
-            let app = app.clone();
+            let (app, link) = (app.clone(), node.clone());
             tauri::async_runtime::spawn(async move {
                 while let Some(e) = events.recv().await {
+                    if phones::on_event(&app, &link, &e) {
+                        continue;
+                    }
                     sharing::on_event(&app, &e).await;
                     match e {
                         Event::Message { from, message: Message::Clipboard(clip) } => {
@@ -164,6 +168,7 @@ pub fn devices(app: AppHandle, net: State<Net>, transfers: State<Transfers>) -> 
             let shared = clipboard.as_ref().is_some_and(|c| c.shared_with(&p.fingerprint));
             json!({
                 "name": p.name, "kind": p.kind, "fingerprint": p.fingerprint, "addr": p.addr, "rtt": rtt,
+                "notices": app.state::<Phones>().waiting(&p.fingerprint),
                 "clipboard": shared, "input": sharing.as_ref().map(|s| s.json(&p.fingerprint)),
             })
         })

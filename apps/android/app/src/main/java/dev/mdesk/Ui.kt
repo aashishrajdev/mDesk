@@ -4,9 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -66,7 +68,7 @@ val LocalColors = staticCompositionLocalOf { Dark }
 fun colors() = if (isSystemInDarkTheme()) Dark else Light
 
 val Shape = RoundedCornerShape(10.dp)
-private val Large = RoundedCornerShape(14.dp)
+val Large = RoundedCornerShape(14.dp)
 
 @Composable
 fun Label(text: String, modifier: Modifier = Modifier, size: TextUnit = 16.sp, color: Color = LocalColors.current.text, bold: Boolean = false, lines: Int = Int.MAX_VALUE) =
@@ -80,10 +82,10 @@ fun Label(text: String, modifier: Modifier = Modifier, size: TextUnit = 16.sp, c
 
 /** Small print in capitals, for states and units. */
 @Composable
-fun Readout(text: String, modifier: Modifier = Modifier) = BasicText(
+fun Readout(text: String, modifier: Modifier = Modifier, color: Color = LocalColors.current.muted) = BasicText(
     text.uppercase(),
     modifier,
-    TextStyle(LocalColors.current.muted, 12.sp, fontFamily = FontFamily.Monospace, letterSpacing = 0.04.em, lineHeight = 1.5.em),
+    TextStyle(color, 12.sp, fontFamily = FontFamily.Monospace, letterSpacing = 0.04.em, lineHeight = 1.5.em),
 )
 
 /** Something the user has to know or do. */
@@ -130,6 +132,45 @@ fun Field(label: String, value: String, keyboard: KeyboardOptions, hint: String 
             ) {
                 if (value.isEmpty()) BasicText(hint, style = TextStyle(c.muted, 20.sp, fontFamily = FontFamily.Monospace))
                 field()
+            }
+        }
+    }
+}
+
+fun Modifier.press(onClick: () -> Unit) = clickable(role = Role.Button, onClick = onClick)
+
+/** What goes one way between this phone and a computer. */
+@Composable
+fun Flow(from: String, to: String, content: @Composable ColumnScope.() -> Unit) {
+    val c = LocalColors.current
+    Column(Modifier.fillMaxWidth().clip(Large).background(c.panel).border(1.dp, c.line, Large)) {
+        Row(Modifier.fillMaxWidth().background(c.raise).padding(16.dp, 10.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Readout(from, Modifier.weight(1f, fill = false))
+            Readout("→", color = c.accent)
+            Readout(to, Modifier.weight(1f, fill = false), c.text)
+        }
+        content()
+    }
+}
+
+/** Something to switch on and off, and what it does or still needs. */
+@Composable
+fun Switch(name: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    val c = LocalColors.current
+    Row(
+        Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange).heightIn(min = 64.dp).padding(16.dp, 10.dp),
+        Arrangement.spacedBy(12.dp),
+        Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Label(name)
+            Label(detail, color = c.muted, size = 14.sp)
+        }
+        Row(Modifier.clip(RoundedCornerShape(8.dp)).border(1.dp, c.line, RoundedCornerShape(8.dp))) {
+            for (side in listOf(true, false)) {
+                Box(Modifier.background(if (side == on) c.text else Color.Transparent).padding(10.dp, 7.dp)) {
+                    Readout(if (side) "On" else "Off", color = if (side == on) c.bg else c.muted)
+                }
             }
         }
     }

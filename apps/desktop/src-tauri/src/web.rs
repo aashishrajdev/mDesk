@@ -30,7 +30,7 @@ use hyper::{
     service::service_fn,
 };
 use hyper_util::rt::{TokioIo, TokioTimer};
-use mdesk_core::{Button, Clip, Error, Held, InputEvent, Node, Screen, web_tls};
+use mdesk_core::{Act, Clip, Error, Held, InputEvent, Node, Screen, web_tls};
 use qrcode::{QrCode, render::svg};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -130,21 +130,6 @@ struct Offer {
     taken: bool,
     #[serde(skip)]
     path: PathBuf,
-}
-
-/// What a finger did.
-#[derive(Deserialize, Debug)]
-#[serde(rename_all = "lowercase")]
-enum Act {
-    Move(f64, f64),
-    Scroll(i32, i32),
-    Down(Button),
-    Up(Button),
-    /// Pressed in this order, then let go of.
-    Keys(Vec<u16>),
-    /// The same, ending with the key of a character.
-    Combo(Vec<u16>, char),
-    Text(String),
 }
 
 /// Lets phones in that paired before, and waits for new ones while a code is shown.
@@ -305,7 +290,7 @@ impl Web {
                 Ok(json_reply(&self.news(&self.device(&head.headers)?)))
             }
             ("POST", "/input") => {
-                let _ = self.acts.send(read_json(body, 64 << 10).await?);
+                self.act(read_json(body, 64 << 10).await?);
                 Ok(done())
             }
             ("POST", "/files") => {
@@ -413,6 +398,11 @@ impl Web {
             })
         };
         s.devices.iter().map(phone).collect()
+    }
+
+    /// Does what fingers did on a phone, in the order they arrive.
+    pub fn act(&self, acts: Vec<Act>) {
+        let _ = self.acts.send(acts);
     }
 
     /// Puts files on the phone's page, where a tap saves each.
@@ -584,7 +574,7 @@ struct Ask {
 }
 
 /// macOS drops what we type and click until the user allows it. The others don't ask, or ask then.
-fn can_type() -> bool {
+pub fn can_type() -> bool {
     input::permissions().iter().all(|p| p.granted || p.name != "Accessibility")
 }
 
@@ -732,7 +722,9 @@ impl Pointer {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use std::{fs, process::Command};
+
+    use mdesk_core::Button;
 
     use super::*;
 
@@ -825,6 +817,34 @@ mod tests {
             web.clear_offers(&id);
         });
         assert_eq!(serde_json::from_slice::<Value>(&later.1).unwrap()["files"], json!([]));
+    }
+
+    /// The way a browser does it: a real connection, encrypted, with a file of many chunks.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_big_file_downloads_over_the_network() {
+        let (web, dir, _) = web().await;
+        let cookie = pair(&web).await;
+        web.update().unwrap();
+        let file = dir.join("IMG 2041 (copy).jpg");
+        let bytes: Vec<u8> = (0..5_000_000_u32).map(|i| (i % 251) as u8).collect();
+        fs::write(&file, &bytes).unwrap();
+        let id = web.json()[0]["fingerprint"].as_str().unwrap().to_owned();
+        web.offer(&id, vec![file]).unwrap();
+        let offer = lock(&web.state).live[&id].offers[0].id.clone();
+
+        let (url, saved) = (format!("https://127.0.0.1:{}/files/{offer}", web.node.port()), dir.join("saved"));
+        let out = saved.clone();
+        let curl = move || {
+            let mut curl = Command::new("curl");
+            curl.args(["-sSk", "--max-time", "30", "-D", "-", "-H", &format!("Cookie: {cookie}"), "-o"]);
+            curl.arg(out).arg(url).output().unwrap()
+        };
+        let answer = tokio::task::spawn_blocking(curl).await.unwrap();
+        let head = String::from_utf8_lossy(&answer.stdout).to_lowercase();
+        assert!(head.starts_with("http/1.1 200"), "{head}{}", String::from_utf8_lossy(&answer.stderr));
+        assert!(head.contains("content-length: 5000000"), "{head}");
+        assert!(fs::read(saved).unwrap() == bytes, "the file arrived damaged");
+        assert_eq!(web.json()[0]["web"]["waiting"], 0);
     }
 
     #[test]

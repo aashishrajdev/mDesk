@@ -2,6 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
+  import Notices from "$lib/Notices.svelte";
   import Pair from "$lib/Pair.svelte";
   import Button from "$lib/ui/Button.svelte";
   import DeviceTile from "$lib/ui/DeviceTile.svelte";
@@ -242,6 +243,11 @@
             <p class="error">To use {sel.name} as a trackpad, allow mDesk under Accessibility in System Settings.</p>
             <Button onclick={() => invoke("input_permissions", { request: true })}>Open System Settings</Button>
           {/if}
+          {#if sel.kind === "android" && !sel.web}
+            <Button variant="primary" disabled={sel.rtt == null} onclick={() => act("open_screen", sel.fingerprint)}>
+              Show its screen
+            </Button>
+          {/if}
           <div class="setting">
             <span>Share clipboard</span>
             <Segmented
@@ -267,6 +273,9 @@
               {moved.some((t) => t.running) ? "Cancel transfers" : "Clear"}
             </Button>
           {/if}
+        {/if}
+        {#if "notices" in sel && sel.kind === "android" && !sel.web}
+          <Notices fingerprint={sel.fingerprint} name={sel.name} />
         {/if}
         {#if sel !== me}
           {#if panelError}<p class="error" role="alert">{panelError}</p>{/if}

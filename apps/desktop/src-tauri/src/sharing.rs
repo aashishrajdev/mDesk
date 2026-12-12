@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use mdesk_core::{Desk, Event, Input, InputEvent, Message, Neighbour, Node, Screen, Side, Verdict};
+use mdesk_core::{Desk, DeviceKind, Event, Input, InputEvent, Message, Neighbour, Node, Remote, Screen, Side, Verdict};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
@@ -227,7 +227,12 @@ impl Sharing {
             let Some(mine) = &view.mine else { return Verdict::Here };
             desk.on_event(ev, mine, &view.neighbours, |to, (x, y)| {
                 // Two computers that use each other at once would only confuse.
-                if view.controlled { None } else { node.control(&to.fingerprint, x, y).ok() }
+                if view.controlled {
+                    return None;
+                }
+                let theirs = node.peers().into_iter().find(|p| p.fingerprint == to.fingerprint)?.kind;
+                let remote = node.control(&to.fingerprint, x, y).ok()?;
+                Some(Keys::new(remote, cfg!(target_os = "macos"), theirs == DeviceKind::Mac))
             })
         })
     }
@@ -267,6 +272,67 @@ pub async fn set_side(app: AppHandle, fingerprint: String, side: Option<Side>) -
     }
     let set = run(&app, move |s| s.set(&fingerprint, side).map_err(|e| e.to_string())).await;
     set.unwrap_or_else(|| Err("mouse and keyboard sharing is off".into()))
+}
+
+const TAB: u16 = 15;
+/// Left and right, as evdev codes.
+const ALT: [u16; 2] = [56, 100];
+/// Cmd on a Mac, Win on a PC.
+const META: [u16; 2] = [125, 126];
+
+/// Makes shortcuts work by habit between a Mac and a PC: Cmd+C on a Mac keyboard copies on Windows,
+/// and Ctrl+C on a PC keyboard copies on a Mac.
+struct Keys<R> {
+    remote: R,
+    /// The keys that switch between windows with Tab, here and there. None between two of a kind.
+    switch: Option<([u16; 2], [u16; 2])>,
+    /// The one of ours that is down, and whether it went on to switch windows there.
+    held: Option<(u16, bool)>,
+}
+
+impl<R: Remote> Keys<R> {
+    fn new(remote: R, from_mac: bool, to_mac: bool) -> Self {
+        let switch = match (from_mac, to_mac) {
+            (true, false) => Some((META, ALT)),
+            (false, true) => Some((ALT, META)),
+            _ => None,
+        };
+        Self { remote, switch, held: None }
+    }
+}
+
+impl<R: Remote> Remote for Keys<R> {
+    fn send(&mut self, event: InputEvent) -> bool {
+        let (Some((ours, theirs)), InputEvent::Key { code, down }) = (self.switch, event) else {
+            return self.remote.send(event);
+        };
+        // What Cmd does on a Mac, Ctrl does on a PC.
+        let swap = |code: u16| match code {
+            29 => 125,
+            97 => 126,
+            125 => 29,
+            126 => 97,
+            code => code,
+        };
+        let mut key = |code, down| self.remote.send(InputEvent::Key { code, down });
+        match self.held {
+            // Cmd+Tab here is Alt+Tab there, so that key changes while it is held.
+            Some((held, false)) if code == TAB && down => {
+                self.held = Some((held, true));
+                key(swap(held), false) && key(theirs[0], true) && key(TAB, true)
+            }
+            Some((held, true)) if code == held && !down => {
+                self.held = None;
+                key(theirs[0], false)
+            }
+            _ => {
+                if ours.contains(&code) {
+                    self.held = down.then_some((code, false));
+                }
+                key(swap(code), down)
+            }
+        }
+    }
 }
 
 /// The rectangle around all screens, in the units of `InputEvent` positions.
@@ -347,6 +413,40 @@ pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What arrives there when these keys are pressed here. A minus lets go.
+    fn typed(from_mac: bool, to_mac: bool, keys: &[i32]) -> Vec<i32> {
+        struct Sent(Vec<i32>);
+        impl Remote for &mut Sent {
+            fn send(&mut self, event: InputEvent) -> bool {
+                let InputEvent::Key { code, down } = event else { return true };
+                self.0.push(if down { i32::from(code) } else { -i32::from(code) });
+                true
+            }
+        }
+        let mut sent = Sent(Vec::new());
+        let mut remote = Keys::new(&mut sent, from_mac, to_mac);
+        for key in keys {
+            remote.send(InputEvent::Key { code: key.unsigned_abs() as u16, down: *key > 0 });
+        }
+        sent.0
+    }
+
+    #[test]
+    fn shortcuts_follow_the_hands_between_a_mac_and_a_pc() {
+        let [ctrl, alt, meta, tab, c] = [29, ALT[0], META[0], TAB, 46].map(i32::from);
+        let (mac, pc) = (true, false);
+        assert_eq!(typed(mac, pc, &[meta, c, -c, -meta]), [ctrl, c, -c, -ctrl], "Cmd+C copies on a PC");
+        assert_eq!(typed(pc, mac, &[ctrl, c, -c, -ctrl]), [meta, c, -c, -meta], "Ctrl+C copies on a Mac");
+        assert_eq!(typed(mac, pc, &[126, -126, 97, -97]), [97, -97, 126, -126], "the right keys too");
+
+        let switched = typed(mac, pc, &[meta, tab, -tab, tab, -tab, -meta, meta, c]);
+        assert_eq!(switched, [ctrl, -ctrl, alt, tab, -tab, tab, -tab, -alt, ctrl, c], "Cmd+Tab, then Cmd+C");
+        let switched = typed(pc, mac, &[alt, tab, -tab, -alt]);
+        assert_eq!(switched, [alt, -alt, meta, tab, -tab, -meta], "Alt+Tab");
+        assert_eq!(typed(mac, mac, &[meta, tab, -tab, -meta]), [meta, tab, -tab, -meta], "two Macs");
+        assert_eq!(typed(pc, pc, &[ctrl, c]), [ctrl, c]);
+    }
 
     #[test]
     fn only_the_last_real_key_repeats() {

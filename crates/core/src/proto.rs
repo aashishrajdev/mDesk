@@ -4,10 +4,13 @@
 use quinn::{RecvStream, SendStream};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::{Clip, Error, Result, Screen, Side};
+use crate::{
+    Clip, Error, Result, Screen, Side,
+    phone::{Act, Notice, Touch},
+};
 
 /// Bump on any incompatible wire change. Peers on another version get `Error::VersionMismatch`.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// Caps what a peer can make us allocate for one frame.
 const MAX_FRAME: usize = 16 << 20;
@@ -62,6 +65,20 @@ pub enum Message {
     Side(Option<Side>),
     /// The size of the sender's desktop.
     Screen(Screen),
+    /// Phone to computer: what fingers do on its trackpad. An empty list says they are still down.
+    Acts(Vec<Act>),
+    /// Computer to phone: its system doesn't let mDesk click and type yet.
+    Blocked,
+    /// Phone to computer: a notification appeared, or changed.
+    Notice(Notice),
+    /// Phone to computer: the notification with this key is gone.
+    NoticeGone(String),
+    /// Computer to phone: answer a notification, or swipe it away when there is no text.
+    Answer { key: String, text: Option<String> },
+    /// Computer to phone: show me your screen, or stop.
+    Mirror(bool),
+    /// Computer to phone: a finger, or a key, on the mirrored screen.
+    Touch(Touch),
 }
 
 pub(crate) async fn write<T: Serialize>(send: &mut SendStream, msg: &T) -> Result<()> {

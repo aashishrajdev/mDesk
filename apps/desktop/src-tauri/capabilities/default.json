@@ -3,9 +3,11 @@
   "identifier": "default",
   "description": "Capability for the main window",
   "windows": [
-    "main"
+    "main",
+    "screen-*"
   ],
   "permissions": [
-    "core:default"
+    "core:default",
+    "core:window:allow-set-size"
   ]
 }

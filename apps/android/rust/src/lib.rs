@@ -10,10 +10,10 @@ use std::{
 
 use jni::{
     JNIEnv, JavaVM,
-    objects::{GlobalRef, JClass, JString, JValue},
-    sys::jstring,
+    objects::{GlobalRef, JByteArray, JClass, JString, JValue},
+    sys::{jboolean, jint, jlong, jstring},
 };
-use mdesk_core::{Clip, DEFAULT_PORT, Event, Message, Node, PROTOCOL_VERSION};
+use mdesk_core::{Act, Clip, DEFAULT_PORT, Event, Message, Node, Notice, PROTOCOL_VERSION, Picture, ScreenSender};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
@@ -27,6 +27,8 @@ struct Core {
 }
 
 static CORE: Mutex<Option<Core>> = Mutex::new(None);
+/// This device's screen, while a computer shows it.
+static SCREEN: Mutex<Option<ScreenSender>> = Mutex::new(None);
 
 fn core() -> MutexGuard<'static, Option<Core>> {
     CORE.lock().unwrap_or_else(PoisonError::into_inner)
@@ -105,6 +107,45 @@ pub extern "system" fn Java_dev_mdesk_Core_call<'a>(
     })
 }
 
+/// `Core.picture(data, width, height, key, time)`: sends a frame of this screen. Returns 1 when it is
+/// on its way, 0 when a key picture is needed next, and -1 when nobody watches any more.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_mdesk_Core_picture<'a>(
+    env: JNIEnv<'a>,
+    _class: JClass<'a>,
+    data: JByteArray<'a>,
+    width: jint,
+    height: jint,
+    key: jboolean,
+    time: jlong,
+) -> jint {
+    let screen = SCREEN.lock().unwrap_or_else(PoisonError::into_inner);
+    let (Some(screen), Ok(data)) = (&*screen, env.convert_byte_array(&data)) else { return -1 };
+    let picture = Picture { width: width as u16, height: height as u16, key: key != 0, time: time as u64, data };
+    screen.send(picture).map_or(-1, jint::from)
+}
+
+/// `Core.qr(luma, stride, width, height)`: the text of a QR code in a camera picture, or null.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_mdesk_Core_qr<'a>(
+    env: JNIEnv<'a>,
+    _class: JClass<'a>,
+    luma: JByteArray<'a>,
+    stride: jint,
+    width: jint,
+    height: jint,
+) -> jstring {
+    let found = env.convert_byte_array(&luma).ok().and_then(|l| read_qr(&l, stride as usize, width as usize, height as usize));
+    found.and_then(|text| env.new_string(text).ok()).map_or(std::ptr::null_mut(), |s| s.into_raw())
+}
+
+fn read_qr(luma: &[u8], stride: usize, width: usize, height: usize) -> Option<String> {
+    // The last row may be shorter than the others.
+    let at = |x, y| luma.get(y * stride + x).copied().unwrap_or(255);
+    let mut image = rqrr::PreparedImage::prepare_from_greyscale(width, height, at);
+    image.detect_grids().iter().find_map(|grid| grid.decode().ok()).map(|(_, text)| text)
+}
+
 /// Kotlin gets it as an exception with this message.
 fn throw(env: &mut JNIEnv, e: &dyn Error) {
     if !env.exception_check().unwrap_or(true) {
@@ -136,6 +177,9 @@ struct Args {
     text: String,
     paths: Vec<PathBuf>,
     id: u64,
+    key: String,
+    acts: Vec<Act>,
+    notice: Option<Notice>,
 }
 
 async fn run(node: &Node, name: &str, command: &str, args: Args) -> Result<Value> {
@@ -174,6 +218,20 @@ async fn run(node: &Node, name: &str, command: &str, args: Args) -> Result<Value
             Ok(json!(node.send(&args.fingerprint, &Message::Clipboard(Clip::Text(args.text))).await?))
         }
         "sendFiles" => Ok(json!({ "ids": node.send_files(&args.fingerprint, args.paths)? })),
+        "acts" => Ok(json!(node.send(&args.fingerprint, &Message::Acts(args.acts)).await?)),
+        "notice" => {
+            let notice = args.notice.ok_or("no notification")?;
+            Ok(json!(node.send(&args.fingerprint, &Message::Notice(notice)).await?))
+        }
+        "noticeGone" => Ok(json!(node.send(&args.fingerprint, &Message::NoticeGone(args.key)).await?)),
+        "shareScreen" => {
+            *SCREEN.lock().unwrap_or_else(PoisonError::into_inner) = Some(node.share_screen(&args.fingerprint)?);
+            Ok(Value::Null)
+        }
+        "stopScreen" => {
+            *SCREEN.lock().unwrap_or_else(PoisonError::into_inner) = None;
+            Ok(Value::Null)
+        }
         "cancel" => Ok(json!(node.cancel_transfer(args.id))),
         _ => Err(format!("unknown command {command}").into()),
     }
@@ -199,8 +257,16 @@ fn event_json(event: Event) -> Option<Value> {
         Event::Message { from, message: Message::Clipboard(Clip::Text(text)) } => {
             json!({ "type": "text", "fingerprint": from, "text": text })
         }
+        Event::Message { from, message: Message::Blocked } => json!({ "type": "blocked", "fingerprint": from }),
+        Event::Message { from, message: Message::Answer { key, text } } => {
+            json!({ "type": "answer", "fingerprint": from, "key": key, "text": text })
+        }
+        Event::Message { from, message: Message::Mirror(on) } => json!({ "type": "mirror", "fingerprint": from, "on": on }),
+        Event::Message { from, message: Message::Touch(touch) } => {
+            json!({ "type": "touch", "fingerprint": from, "touch": touch })
+        }
         // shortcut: copied pictures are not passed on; hand them out with a FileProvider when someone asks.
-        Event::Message { .. } => return None,
+        Event::Message { .. } | Event::Picture { .. } => return None,
         Event::TransferProgress { id, peer, name, incoming, done, total } => json!({
             "type": "progress", "id": id, "fingerprint": peer, "name": name, "incoming": incoming, "done": done, "total": total,
         }),
@@ -220,5 +286,34 @@ mod tests {
         assert_eq!(address(" 192.168.1.20 ").unwrap().to_string(), "192.168.1.20:47123");
         assert_eq!(address("10.0.0.5:9").unwrap().port(), 9);
         assert!(address("mac").is_err());
+    }
+
+    #[test]
+    fn reads_what_kotlin_sends() {
+        let args: Args = serde_json::from_str(
+            r#"{"fingerprint":"f","acts":[{"move":[1.5,-2]},{"down":"Left"},{"keys":[29,46]},{"combo":[[125],"c"]},{"text":"é"}],
+                "notice":{"key":"k","app":"Chat","title":"Ana","text":"Hi","time":5,"reply":true,"fresh":false,"icon":[137,80]}}"#,
+        )
+        .unwrap();
+        assert_eq!(args.acts[0], Act::Move(1.5, -2.0));
+        assert_eq!(args.acts[3], Act::Combo(vec![125], 'c'));
+        assert_eq!(args.notice.unwrap().icon, [137, 80]);
+    }
+
+    /// The same code that the desktop app shows, drawn into a camera picture with wider rows.
+    #[test]
+    fn reads_the_pairing_code() {
+        let link = "https://192.168.43.121:47123/#482915";
+        let code = qrcode::QrCode::new(link).unwrap();
+        let (modules, width) = (code.to_colors(), code.width());
+        let (dot, edge, stride, w, h) = (6, 80, 704, 640, 480);
+        let mut luma = vec![230_u8; stride * h];
+        for (i, _) in modules.iter().enumerate().filter(|(_, m)| **m == qrcode::Color::Dark) {
+            for (dx, dy) in (0..dot * dot).map(|n| (n % dot, n / dot)) {
+                luma[(edge + i / width * dot + dy) * stride + edge + i % width * dot + dx] = 30;
+            }
+        }
+        assert_eq!(read_qr(&luma, stride, w, h).as_deref(), Some(link));
+        assert_eq!(read_qr(&[200; 640 * 480], 640, 640, 480), None);
     }
 }

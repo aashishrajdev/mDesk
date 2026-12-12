@@ -4,4 +4,6 @@
     <style name="App" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/background</item>
     </style>
+    <!-- For screens that only ask something and go away. -->
+    <style name="Clear" parent="android:Theme.Translucent.NoTitleBar" />
 </resources>
