@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="touch_short">Lets your computer tap and type here</string>
-    <string name="touch">When a computer that you paired shows this screen, its mouse and keyboard work here: taps, swipes, Back, Home and text. mDesk looks at the selected text field only to type into it. It reads nothing else on the screen, and nothing goes anywhere but to your computer.</string>
+    <string name="touch">The mouse and keyboard of a computer that you paired work here, when you slide its pointer over or look at this screen there: taps, swipes, Back, Home and text. mDesk looks at the selected text field only to type into it. It reads nothing else on the screen, and nothing goes anywhere but to your computer.</string>
 </resources>

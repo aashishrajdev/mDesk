@@ -5,7 +5,7 @@ use std::{
     error::Error,
     net::{IpAddr, SocketAddr},
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{Mutex, MutexGuard, PoisonError, mpsc::Receiver},
 };
 
 use jni::{
@@ -13,7 +13,9 @@ use jni::{
     objects::{GlobalRef, JByteArray, JClass, JString, JValue},
     sys::{jboolean, jint, jlong, jstring},
 };
-use mdesk_core::{Act, Clip, DEFAULT_PORT, Event, Message, Node, Notice, PROTOCOL_VERSION, Picture, ScreenSender};
+use mdesk_core::{
+    Act, Clip, DEFAULT_PORT, Event, Input, InputEvent, Message, Node, Notice, PROTOCOL_VERSION, Picture, Screen, ScreenSender,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
@@ -55,6 +57,15 @@ pub extern "system" fn Java_dev_mdesk_Core_start<'a>(
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
         let (node, mut events) = runtime.block_on(Node::start(Path::new(&dir), &name, DEFAULT_PORT))?;
         node.set_download_dir(downloads.into());
+        let (inputs, input_vm, input_class) = (node.inputs(), env.get_java_vm()?, class.clone());
+        std::thread::spawn(move || {
+            each_input(&inputs, |Input { from, event }| {
+                let json = json!({ "type": "input", "fingerprint": &*from, "input": event });
+                if let Err(e) = tell(&input_vm, &input_class, &json) {
+                    eprintln!("the app did not hear the mouse: {e}");
+                }
+            });
+        });
         runtime.spawn(async move {
             while let Some(event) = events.recv().await {
                 if let Some(json) = event_json(event)
@@ -146,6 +157,21 @@ fn read_qr(luma: &[u8], stride: usize, width: usize, height: usize) -> Option<St
     image.detect_grids().iter().find_map(|grid| grid.decode().ok()).map(|(_, text)| text)
 }
 
+/// Passes on what a computer's mouse and keyboard do here, until the node is gone. A mouse can move a
+/// thousand times a second, so of the moves that are waiting only the last counts.
+fn each_input(inputs: &Receiver<Input>, mut pass: impl FnMut(Input)) {
+    let is_move = |i: &Input| matches!(i.event, Some(InputEvent::MouseMove { .. }));
+    while let Ok(mut input) = inputs.recv() {
+        while let Ok(next) = inputs.try_recv() {
+            if !(is_move(&input) && is_move(&next)) {
+                pass(input);
+            }
+            input = next;
+        }
+        pass(input);
+    }
+}
+
 /// Kotlin gets it as an exception with this message.
 fn throw(env: &mut JNIEnv, e: &dyn Error) {
     if !env.exception_check().unwrap_or(true) {
@@ -154,7 +180,7 @@ fn throw(env: &mut JNIEnv, e: &dyn Error) {
 }
 
 fn tell(vm: &JavaVM, class: &GlobalRef, event: &Value) -> jni::errors::Result<()> {
-    // Stays attached: these are the runtime's own threads, and there are only two.
+    // Stays attached: only the runtime's two threads and the one for the mouse get here.
     let mut env = vm.attach_current_thread_permanently()?;
     env.with_local_frame(4, |env| {
         let json = env.new_string(event.to_string())?;
@@ -180,6 +206,8 @@ struct Args {
     key: String,
     acts: Vec<Act>,
     notice: Option<Notice>,
+    width: f64,
+    height: f64,
 }
 
 async fn run(node: &Node, name: &str, command: &str, args: Args) -> Result<Value> {
@@ -224,6 +252,10 @@ async fn run(node: &Node, name: &str, command: &str, args: Args) -> Result<Value
             Ok(json!(node.send(&args.fingerprint, &Message::Notice(notice)).await?))
         }
         "noticeGone" => Ok(json!(node.send(&args.fingerprint, &Message::NoticeGone(args.key)).await?)),
+        "screen" => {
+            let screen = Screen { x: 0.0, y: 0.0, width: args.width, height: args.height };
+            Ok(json!(node.send(&args.fingerprint, &Message::Screen(screen)).await?))
+        }
         "shareScreen" => {
             *SCREEN.lock().unwrap_or_else(PoisonError::into_inner) = Some(node.share_screen(&args.fingerprint)?);
             Ok(Value::Null)
@@ -298,6 +330,24 @@ mod tests {
         assert_eq!(args.acts[0], Act::Move(1.5, -2.0));
         assert_eq!(args.acts[3], Act::Combo(vec![125], 'c'));
         assert_eq!(args.notice.unwrap().icon, [137, 80]);
+    }
+
+    #[test]
+    fn only_the_last_waiting_move_counts() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let go = |x| Some(InputEvent::MouseMove { x, y: 2.0, dx: 1.0, dy: 0.0 });
+        let click = |down| Some(InputEvent::Button { button: mdesk_core::Button::Left, down });
+        for event in [go(1.0), go(2.0), click(true), go(3.0), go(4.0), click(false), None] {
+            tx.send(Input { from: "mac".into(), event }).unwrap();
+        }
+        drop(tx);
+        let mut seen = Vec::new();
+        each_input(&rx, |i| seen.push(i.event));
+        assert_eq!(seen, [go(2.0), click(true), go(4.0), click(false), None]);
+        // What Kotlin reads, in Mouse.kt.
+        let json = json!([go(2.5), click(true), InputEvent::Key { code: 30, down: true }, InputEvent::Scroll { dx: 0, dy: -3 }]);
+        let read = r#"[{"MouseMove":{"dx":1.0,"dy":0.0,"x":2.5,"y":2.0}},{"Button":{"button":"Left","down":true}},{"Key":{"code":30,"down":true}},{"Scroll":{"dx":0,"dy":-3}}]"#;
+        assert_eq!(json.to_string(), read);
     }
 
     /// The same code that the desktop app shows, drawn into a camera picture with wider rows.

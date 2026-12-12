@@ -209,8 +209,7 @@
           <p class="error">{updateNote(sel.name, mismatch[sel.fingerprint], me.version)}</p>
         {/if}
         {#if "clipboard" in sel}
-          <!-- A phone can't take the mouse. -->
-          {#if sel.input && sel.kind !== "android"}
+          {#if sel.input}
             {@const { side, ready } = sel.input}
             <div class="setting">
               <label for="side">Share mouse and keyboard</label>
@@ -232,7 +231,9 @@
                 <Button onclick={() => invoke("input_permissions", { request: true })}>Open System Settings</Button>
               {/if}
             {:else if side && sel.rtt != null && !ready}
-              <p class="error">{sel.name} can't take the mouse yet. Open mDesk there to see why.</p>
+              <p class="error">
+                {sel.name} can't take the mouse yet. Open mDesk there{sel.kind === "android" ? " and switch on Mouse and keyboard." : " to see why."}
+              </p>
             {:else if side}
               <p class="label">Push the pointer past that edge of the screen. Ctrl+Alt+Esc brings it back.</p>
             {/if}

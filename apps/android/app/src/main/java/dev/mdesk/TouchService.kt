@@ -3,6 +3,7 @@ package dev.mdesk
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Point
@@ -24,15 +25,23 @@ class TouchService : AccessibilityService() {
     /** While it is there, the screen is at its darkest. */
     private var dim: View? = null
 
+    val mouse by lazy { Mouse(this) }
+
     override fun onServiceConnected() {
         instance = this
         Desk.refresh()
+        Desk.place()
     }
 
     override fun onDestroy() {
         instance = null
+        mouse.leave()
         Desk.refresh()
+        Desk.place()
     }
+
+    /** The screen may have been turned. */
+    override fun onConfigurationChanged(newConfig: Configuration) = Desk.place()
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
 
@@ -78,10 +87,12 @@ class TouchService : AccessibilityService() {
         }
     }
 
+    /** The whole screen in pixels. */
     @Suppress("DEPRECATION") // the replacement needs Android 11
+    fun real() = Point().also(getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)::getRealSize)
+
     private fun swipe(points: List<Pair<Double, Double>>, time: Long) {
-        val size = Point()
-        getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealSize(size)
+        val size = real()
         val path = Path()
         points.forEachIndexed { i, (x, y) ->
             val (px, py) = (x * (size.x - 1)).toFloat() to (y * (size.y - 1)).toFloat()

@@ -84,8 +84,11 @@ object Desk {
     /** Everything is on until the user switches it off for a computer. */
     fun switch(device: Device, what: String, on: Boolean) {
         settings().edit().putBoolean("$what:${device.fingerprint}", on).apply()
-        refresh()
-        if (what == "notices" && on) NoticeService.instance?.sendAll(device.fingerprint)
+        scope.launch {
+            refresh().join() // what follows looks at the switches
+            if (what == "notices" && on) NoticeService.instance?.sendAll(device.fingerprint)
+            if (what == "touch") place(device.fingerprint)
+        }
     }
 
     /** Not on the main thread: it makes a key on the first run. */
@@ -139,12 +142,14 @@ object Desk {
                 "touch" -> return@launch if (state.value.showing == fingerprint && known(fingerprint)?.touch == true) {
                     TouchService.instance?.touch(e.get("touch")) ?: say("Your computer can't tap here yet. ${TouchService.help(context)}")
                 } else Unit
+                "input" -> return@launch TouchService.instance?.mouse?.on(e.optJSONObject("input").takeIf { known(fingerprint)?.touch == true }) ?: Unit
                 "blocked" -> return@launch blocked(fingerprint)
                 "outdated" -> outdated += fingerprint
                 "connected" -> {
                     outdated -= fingerprint
                     refresh().join() // it may be new, and its switches decide what it gets
                     NoticeService.instance?.sendAll(fingerprint)
+                    place(fingerprint)
                 }
                 "unpaired" -> settings().edit().apply { for (what in listOf("clipboard", "notices", "touch")) remove("$what:$fingerprint") }.apply()
                 "paired" -> state.update { it.copy(paired = fingerprint) }
@@ -172,14 +177,22 @@ object Desk {
     }
 
     /** To one computer, or to all that want it. */
-    fun notice(notice: JSONObject, only: String? = null) = tell(only) { Core.ask("notice", "fingerprint" to it, "notice" to notice) }
+    fun notice(notice: JSONObject, only: String? = null) = tell(only) {
+        if (it.notices) Core.ask("notice", "fingerprint" to it.fingerprint, "notice" to notice)
+    }
 
-    fun noticeGone(key: String) = tell(null) { Core.ask("noticeGone", "fingerprint" to it, "key" to key) }
+    fun noticeGone(key: String) = tell(null) { if (it.notices) Core.ask("noticeGone", "fingerprint" to it.fingerprint, "key" to key) }
 
-    private fun tell(only: String?, send: suspend (String) -> Unit) {
+    /** Tells computers how big this screen is, so that their mouse can come over. An empty one if it can't. */
+    fun place(only: String? = null) = tell(only) {
+        val size = if (it.touch) TouchService.instance?.mouse?.size() else null
+        Core.ask("screen", "fingerprint" to it.fingerprint, "width" to (size?.x ?: 0f), "height" to (size?.y ?: 0f))
+    }
+
+    private fun tell(only: String?, send: suspend (Device) -> Unit) {
         for (d in devices()) {
-            if (d.rtt == null || !d.notices || (only != null && only != d.fingerprint)) continue
-            scope.launch { val _ = runCatching { send(d.fingerprint) } } // gone meanwhile: it hears all of them when it is back
+            if (d.rtt == null || (only != null && only != d.fingerprint)) continue
+            scope.launch { val _ = runCatching { send(d) } } // gone meanwhile: it hears all of it when it is back
         }
     }
 

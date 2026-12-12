@@ -62,12 +62,10 @@ pub fn start(app: &AppHandle, node: &Node) {
         let sides_file = app.path().app_data_dir()?.join("sides.json");
         Ok((saved::load(&sides_file)?, sides_file))
     };
-    let (mut sides, sides_file): (HashMap<String, Side>, _) = match opened() {
+    let (sides, sides_file) = match opened() {
         Ok(opened) => opened,
         Err(e) => return eprintln!("mouse and keyboard sharing is off: {e}"),
     };
-    // Version 0.1.0 let a phone have a side, though it can't take the mouse.
-    sides.retain(|fp, _| !node.peers().iter().any(|p| p.fingerprint == *fp && p.kind == DeviceKind::Android));
     let view = Arc::new(Mutex::new(View::default()));
     let inputs = node.inputs();
     thread::spawn({
@@ -141,11 +139,13 @@ impl Sharing {
 
     fn screen(&self, peer: String, screen: Screen) {
         let numbers = [screen.x, screen.y, screen.width, screen.height];
+        let mut setup = lock(&self.setup);
         if numbers.iter().all(|n| n.is_finite()) && screen.width >= 1.0 && screen.height >= 1.0 {
-            let mut setup = lock(&self.setup);
             setup.screens.insert(peer, screen);
-            self.update_view(&setup);
+        } else {
+            setup.screens.remove(&peer);
         }
+        self.update_view(&setup);
     }
 
     /// Puts a device on a side of this computer, or takes it off with None.

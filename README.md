@@ -35,7 +35,7 @@
 
 > [!NOTE]
 > **mDesk is in early development.** Everything below marked "Built" passes its automated tests, but has
-> had little time on real devices. The newest parts, a phone's notifications and screen, have had none yet. If you try it, please
+> had little time on real devices. If you try it, please
 > [tell us what happened](https://github.com/aashishrajdev/mDesk/issues).
 
 <table>
@@ -73,6 +73,9 @@ cancel, and each file is checked on arrival before it shows up in `Downloads/mDe
 
 The [Android app](#get-mdesk) pairs by scanning a code, and stays linked while it's closed:
 
+- **The computer's mouse and keyboard work on the phone.** Push the pointer past the edge of the screen and it's on the
+  phone. Click, drag, scroll and type there, then push it back. A right click or `Esc` goes back, the middle button
+  goes home.
 - **Notifications** show up on the computer. Read them, answer them or clear them there.
 - **The phone's screen** opens in a window on the computer. Click to tap, drag to swipe, type to write. The phone
   asks you first, every time. **Dim phone** makes its own screen as dark as it goes meanwhile; Android can't switch it
@@ -153,9 +156,10 @@ npm run tauri build    # make an installer
 </picture>
 
 **For an Android phone,** install the app, open it and scan the QR code under **Pair a device**. Then
-choose on the phone what goes to the computer. For notifications, and for clicking on the phone's screen, Android
-asks you to allow mDesk in its settings. If that switch is greyed out, open **App info** for mDesk, then the three
-dots, then **Allow restricted settings**.
+choose on the phone what goes to the computer. For notifications, and for the computer's mouse and
+keyboard, Android asks you to allow mDesk in its settings. If that switch is greyed out, open **App info** for mDesk,
+then the three dots, then **Allow restricted settings**. To push the pointer onto the phone, click the phone on the
+computer and choose its place under **Share mouse and keyboard**.
 
 **For an iPhone, an iPad, or without the app:**
 
@@ -216,6 +220,7 @@ The look is described in [docs/design.md](docs/design.md).
 | iPhone, iPad and Android in the browser: files, text, trackpad | Built |
 | Android app: files, copied text, trackpad, notifications with answers | Built |
 | The phone's screen on the computer, with mouse and keyboard | Built |
+| The computer's pointer and keyboard on the phone itself | Built |
 | Test it all on real desks | **Next** |
 | iPad and iPhone app | Planned |
 | Texts and calls on the computer | Planned |

@@ -63,7 +63,7 @@ pub enum Message {
     Clipboard(Clip),
     /// Where the sender now sits, seen from the receiver. None stops sharing mouse and keyboard.
     Side(Option<Side>),
-    /// The size of the sender's desktop.
+    /// The size of the sender's desktop. An empty one says that it can't take the mouse any more.
     Screen(Screen),
     /// Phone to computer: what fingers do on its trackpad. An empty list says they are still down.
     Acts(Vec<Act>),
