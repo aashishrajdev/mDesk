@@ -44,22 +44,8 @@ and both start.
 **Files:** `.github/workflows/build.yml`
 **Scope:** S
 
-### Task 3: Measure TwinDesk's baseline numbers
-**Description:** Install TwinDesk v3.3.4 on the Mac and one other device. Record the numbers mDesk
-has to beat.
-
-**Acceptance criteria:**
-- [ ] `docs/benchmarks.md` records TwinDesk's installer size, idle RAM (tray only, whole process
-      tree), and the time to send 10,000 small files and one 1 GB file
-- [ ] Each test has a written method, so Task 29 can repeat it exactly
-
-**Verification:** Manual: the numbers come from your devices, not from TwinDesk's README.
-**Dependencies:** None
-**Files:** `docs/benchmarks.md`, `tools/make-test-files.sh`
-**Scope:** S
-
 ### Task 4: Design mDesk's frontend: visual system and key screens
-**Description:** A new design that shares nothing with TwinDesk's look (see plan.md, "Frontend").
+**Description:** A design of our own (see plan.md, "Frontend").
 Produce the visual system as CSS variables and a small Svelte component set. Then produce
 clickable mockups of the key screens for your approval:
 - the desk canvas
@@ -77,8 +63,7 @@ Use the frontend-ui-engineering skill.
       and a reduced-motion mode exists.
 - [x] You approve the design (2026-12-12). Palette and the device side panel move to Tasks 6 and 8.
 
-**Verification:** Manual: compare side by side with TwinDesk screenshots. There should be no
-sidebar, no toggle-row cards and no system blue.
+**Verification:** Manual: no sidebar and no system blue.
 **Dependencies:** 1
 **Files:** `apps/desktop/src/lib/tokens.css`, `apps/desktop/src/lib/ui/{Button,DeviceTile,Sheet,Palette}.svelte`,
 `docs/design.md`
@@ -86,7 +71,6 @@ sidebar, no toggle-row cards and no system blue.
 
 ### Checkpoint A
 - [ ] Installers from CI open on the Mac, Windows and Linux
-- [ ] TwinDesk baseline recorded
 - [x] Design approved
 
 ---
@@ -161,12 +145,12 @@ file and renamed when complete. Received files land in `Downloads/mDesk`. Progre
 device tile.
 
 **Acceptance criteria:**
-- [ ] 10,000 small files arrive complete and match their hashes. Time is recorded against Task 3.
+- [ ] 10,000 small files arrive complete and match their hashes. The time is recorded.
 - [x] A file name like `../../x` can't write outside the target folder *(core test)*
 - [ ] A full disk or a cancel leaves no half-written files *(cancel: core test; full disk not checked)*
 
 **Verification:** core tests: path traversal, hash mismatch, cancel. Manual: the 1 GB file and the
-10,000 files from Task 3.
+10,000 files from `tools/make-test-files.sh`.
 **Dependencies:** 7
 **Files:** `crates/core/src/files.rs`, `apps/desktop/src/lib/DeviceTile.svelte`, `apps/desktop/src-tauri/src/main.rs`
 **Scope:** M
@@ -284,11 +268,11 @@ when typing on Linux.
 **Scope:** L
 
 
-### Task 15: Android shell (Rust core via UniFFI, always-on service, pairing)
+### Task 15: Android shell (Rust core via JNI, always-on service, pairing)
 **Description:**
 - A Kotlin and Jetpack Compose app (Android 10+) for phones and tablets, styled with the Task 4 design.
   Tablets get two columns, and hide texts and calls when they have no SIM.
-- `mdesk-core` is built with `cargo-ndk` and called through UniFFI bindings.
+- `mdesk-core` is built by cargo from Gradle and called through three JNI functions.
 - A foreground service (type `connectedDevice`) keeps the link alive.
 - A multicast lock makes mDNS work on Android.
 - It pairs with a computer the same way computers pair with each other.
@@ -301,7 +285,7 @@ when typing on Linux.
 **Verification:** Android build. Manual on your phone (open question 1).
 **Dependencies:** 4, 7
 **Files:** `apps/android/` (new Gradle project), `apps/android/app/src/main/java/dev/mdesk/{MainActivity.kt,LinkService.kt}`,
-`crates/core/src/ffi.rs`
+`apps/android/rust/src/lib.rs`
 **Scope:** M
 
 ### Task 16: Clipboard between phone and computer
@@ -520,17 +504,17 @@ and never in the repo. A README install section with first-launch steps for unsi
 **Files:** `README.md`, `.github/workflows/build.yml`, `apps/android/app/build.gradle.kts`
 **Scope:** S
 
-### Task 29: Benchmark against TwinDesk
-**Description:** Repeat every Task 3 test on mDesk. Put the results side by side in
-`docs/benchmarks.md`.
+### Task 29: Measure mDesk against its targets
+**Description:** Measure every target in plan.md on real devices, and write the results and the method in
+`docs/benchmarks.md`: installer size, idle RAM, mouse latency, 10,000 small files, one 1 GB file.
 
 **Acceptance criteria:**
-- [ ] mDesk is smaller and lighter, and moves files faster, than TwinDesk on your devices
-- [ ] Mouse latency is equal or better. Any target not met has a written reason and a fix task.
+- [ ] Every test has a written method, so anyone can repeat it
+- [ ] Any target not met has a written reason and a fix task
 
-**Verification:** Manual, with the same devices and network as Task 3.
-**Dependencies:** 3, 28
-**Files:** `docs/benchmarks.md`
+**Verification:** Manual, on your devices.
+**Dependencies:** 28
+**Files:** `docs/benchmarks.md`, `tools/make-test-files.sh`
 **Scope:** S
 
 ### Checkpoint: Done

@@ -210,5 +210,4 @@ cd apps/desktop && npm run check
 
 ## License
 
-[MIT](LICENSE). Inspired by [TwinDesk](https://github.com/InukaAsith/TwinDesk), and built from scratch
-without its code.
+[MIT](LICENSE).
