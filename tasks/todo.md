@@ -146,7 +146,7 @@ sent back. There is an on/off switch for each device.
 
 **Acceptance criteria:**
 - [ ] Text and a screenshot copied on the Mac paste on Windows within 300 ms
-- [x] No echo loop between 3 devices *(core; the desktop clipboard is not connected yet)*
+- [x] No echo loop between 3 devices *(core test; the app's own guard is tested against the real clipboard in CI)*
 - [ ] With sync switched off, nothing is sent
 
 **Verification:** core tests for the loop guard. Manual: Mac ↔ Windows ↔ Linux.

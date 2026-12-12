@@ -34,6 +34,11 @@ jobs:
       - run: npm run build
         working-directory: apps/desktop
       - run: cargo test --workspace
+      # Replaces the real clipboard, so it is ignored by default.
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a cargo test -p mdesk --lib clipboard -- --ignored
+      - if: runner.os == 'Windows'
+        run: cargo test -p mdesk --lib clipboard -- --ignored
 
   installers:
     needs: test
