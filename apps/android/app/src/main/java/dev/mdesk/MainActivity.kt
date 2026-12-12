@@ -282,7 +282,7 @@ private fun Overview(device: Device, state: State, blocked: Boolean, pair: () ->
         val allowed = TouchService.instance != null
         Switch(
             "Mouse and keyboard",
-            if (allowed) "Tap and type here while the computer shows this screen" else "Tap, then switch on mDesk under Accessibility",
+            if (allowed) "Tap and type here while the computer shows this screen" else TouchService.help(context),
             device.touch && allowed,
         ) { on ->
             Desk.switch(device, "touch", on)

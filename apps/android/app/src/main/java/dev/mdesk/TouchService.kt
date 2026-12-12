@@ -2,12 +2,14 @@ package dev.mdesk
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.Context
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Point
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Display
 import android.view.View
 import android.view.WindowManager
@@ -114,5 +116,12 @@ class TouchService : AccessibilityService() {
     companion object {
         var instance: TouchService? = null
             private set
+
+        /** What to do when there is no `instance`. After "Stop" in the phone's menu, Android keeps it off, though its switch is on. */
+        fun help(context: Context): String {
+            val on = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+            return if ("${context.packageName}/" in on) "Android stopped this. Under Accessibility, switch mDesk off and on again."
+            else "Switch on mDesk under Accessibility."
+        }
     }
 }

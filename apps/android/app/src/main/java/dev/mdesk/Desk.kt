@@ -137,7 +137,7 @@ object Desk {
                 "answer" -> return@launch answer(e)
                 "mirror" -> return@launch mirror(fingerprint, e.getBoolean("on"))
                 "touch" -> return@launch if (state.value.showing == fingerprint && known(fingerprint)?.touch == true) {
-                    TouchService.instance?.touch(e.get("touch")) ?: say("To tap here from your computer, switch on mDesk under Accessibility.")
+                    TouchService.instance?.touch(e.get("touch")) ?: say("Your computer can't tap here yet. ${TouchService.help(context)}")
                 } else Unit
                 "blocked" -> return@launch blocked(fingerprint)
                 "outdated" -> outdated += fingerprint
