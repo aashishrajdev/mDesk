@@ -26,9 +26,6 @@ ul {
 .muted {
   color: var(--muted);
 }
-.other {
-  fill: var(--accent);
-}
 
 header {
   flex: none;

@@ -18,7 +18,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -208,7 +207,7 @@ private fun Header(device: Device?, paired: List<Device>, choose: (String) -> Un
         Arrangement.spacedBy(12.dp),
         Alignment.CenterVertically,
     ) {
-        Image(painterResource(if (isSystemInDarkTheme()) R.drawable.mark else R.drawable.mark_light), null, Modifier.height(26.dp))
+        Image(painterResource(R.drawable.logo), null, Modifier.size(32.dp))
         Column(Modifier.weight(1f)) {
             Label(device?.name ?: "mDesk", size = 18.sp, bold = true, lines = 1)
             if (device != null) {

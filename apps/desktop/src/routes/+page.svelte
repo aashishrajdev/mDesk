@@ -124,10 +124,7 @@
 <svelte:document onvisibilitychange={() => (visible = document.visibilityState === "visible")} />
 
 <header>
-  <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
-    <rect x="1" y="4" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" />
-    <rect x="12" y="8" width="9" height="10" rx="2" fill="var(--accent)" />
-  </svg>
+  <img src="/icon.svg" width="32" height="32" alt="" />
   <span class="brand">mDesk</span>
   <span class="label chip">core {version}</span>
   <span class="push"></span>

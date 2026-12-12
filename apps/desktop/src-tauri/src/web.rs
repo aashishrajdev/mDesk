@@ -53,11 +53,13 @@ use crate::{
 };
 
 const INDEX: &str = include_str!("../phone/index.html");
+const LOGO: &str = include_str!("../../static/icon.svg");
+const ICON: &[u8] = include_bytes!("../icons/icon.png");
 const SCRIPT: &str = include_str!("../phone/phone.js");
 const STYLE: &str = concat!(include_str!("../../src/lib/tokens.css"), include_str!("../phone/phone.css"));
 /// The page only ever talks to us, and no other page can frame it.
 const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; \
-                      img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+                      img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 const COOKIE: &str = "__Host-mdesk";
 /// How long a request for news waits. Phones and routers drop silent connections after longer.
@@ -271,6 +273,8 @@ impl Web {
         let (method, path) = (head.method.as_str(), head.uri.path());
         match (method, path) {
             ("GET", "/") => return Ok(full("text/html; charset=utf-8", INDEX)),
+            ("GET", "/icon.svg") => return Ok(full("image/svg+xml", LOGO)),
+            ("GET", "/icon.png") => return Ok(full("image/png", ICON)),
             ("GET", "/phone.js") => return Ok(full("text/javascript; charset=utf-8", SCRIPT)),
             ("GET", "/phone.css") => return Ok(full("text/css; charset=utf-8", STYLE)),
             // Only a script of our own page can send this header. Other sites can't make the phone do it.

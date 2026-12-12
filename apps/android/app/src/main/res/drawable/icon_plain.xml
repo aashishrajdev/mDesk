@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- docs/images/icon.svg in one colour, for themed icons -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp" android:viewportWidth="46" android:viewportHeight="46">
-    <group android:translateX="12" android:translateY="12">
-        <path android:pathData="M3,4h10a2,2 0 0 1 2,2v6a2,2 0 0 1 -2,2h-10a2,2 0 0 1 -2,-2v-6a2,2 0 0 1 2,-2z"
-            android:strokeColor="#FFECEDEF" android:strokeWidth="1.6" />
-        <path android:pathData="M14,8h5a2,2 0 0 1 2,2v6a2,2 0 0 1 -2,2h-5a2,2 0 0 1 -2,-2v-6a2,2 0 0 1 2,-2z"
+    android:width="108dp" android:height="108dp" android:viewportWidth="192" android:viewportHeight="192">
+    <group android:translateX="32" android:translateY="32">
+        <group>
+            <clip-path android:pathData="M0,0h128v128h-128zM77,49.5a11.5,11.5 0 0 0 -11.5,11.5v26a11.5,11.5 0 0 0 11.5,11.5h22a11.5,11.5 0 0 0 11.5,-11.5v-26a11.5,11.5 0 0 0 -11.5,-11.5z" />
+            <path android:pathData="M31,34h44a9,9 0 0 1 9,9v26a9,9 0 0 1 -9,9h-44a9,9 0 0 1 -9,-9v-26a9,9 0 0 1 9,-9z"
+                android:strokeColor="#FFECEDEF" android:strokeWidth="7" />
+        </group>
+        <path android:pathData="M77,54.5h22a6.5,6.5 0 0 1 6.5,6.5v26a6.5,6.5 0 0 1 -6.5,6.5h-22a6.5,6.5 0 0 1 -6.5,-6.5v-26a6.5,6.5 0 0 1 6.5,-6.5z"
             android:fillColor="#FFECEDEF" />
     </group>
 </vector>
