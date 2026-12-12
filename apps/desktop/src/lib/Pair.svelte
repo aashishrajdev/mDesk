@@ -69,7 +69,7 @@
       <img src="data:image/svg+xml,{encodeURIComponent(web.qr)}" width="200" height="200" alt="QR code to pair a phone or tablet" />
       <h3>Phone or tablet: scan this</h3>
       <p class="muted">
-        <b>Android:</b> open the mDesk app and tap Scan a code.<br />
+        <b>Android:</b> open the mDesk app and scan this with it.<br />
         <b>iPhone, iPad, or no app:</b> use the camera. The browser warns once, because this computer made its own
         certificate: choose Show Details or Advanced, then go on to the page.
       </p>

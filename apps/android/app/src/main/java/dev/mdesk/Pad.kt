@@ -99,7 +99,7 @@ fun Pad(device: Device, blocked: Boolean, modifier: Modifier) {
         ) {
             when {
                 device.rtt == null -> Note("${device.name} is not connected.")
-                blocked -> Note("${device.name} has to allow this first. On it, open System Settings, Privacy & Security, Accessibility, and switch on mDesk.")
+                blocked -> Note("${device.name} has to allow this first. On it, open mDesk, click this phone, then Open System Settings.")
                 !typing -> Readout("Tap to click · 2 fingers scroll\n2-finger tap: right click\nTap, then hold: drag")
             }
         }

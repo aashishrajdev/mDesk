@@ -23,6 +23,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.PowerManager
 import android.view.Display
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -60,6 +61,12 @@ class ScreenService : Service() {
     private var codec: MediaCodec? = null
     private var size = Point()
 
+    /** Once the screen goes off, Android locks the phone and stops the sharing. */
+    @Suppress("DEPRECATION") // the replacement needs a window, and there is none here
+    private val awake by lazy {
+        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "mDesk:screen").apply { setReferenceCounted(false) }
+    }
+
     @Suppress("DEPRECATION") // the replacement needs Android 13
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val data = intent?.getParcelableExtra<Intent>("data")
@@ -84,6 +91,7 @@ class ScreenService : Service() {
             try {
                 Core.ask("shareScreen", "fingerprint" to to)
                 Desk.showing(to)
+                awake.acquire()
                 handler.post(::start)
             } catch (e: RuntimeException) {
                 Desk.say("The screen was not shared: ${e.message}")
@@ -205,6 +213,8 @@ class ScreenService : Service() {
 
     override fun onDestroy() {
         instance = null
+        awake.release()
+        TouchService.instance?.dim(false)
         Desk.showing(null)
         Desk.scope.launch { val _ = runCatching { Core.ask("stopScreen") } }
         handler.post {

@@ -11,6 +11,7 @@
   let note = $state("Look at your phone: it asks whether this computer may see its screen.");
   let decoder: VideoDecoder | undefined;
   let size = "";
+  let dim = $state(localStorage.dim === "1"); // the phone's own screen stays dark
 
   const fail = (e: unknown) => ((shown = false), (note = String(e)));
 
@@ -47,6 +48,7 @@
       if (!("VideoDecoder" in window)) return fail("This computer's web view can't play video.");
       const turned = size && size !== `${width}x${height}`;
       if (!size || turned) fit(width, height);
+      if (!size && dim) touch({ dim });
       size = `${width}x${height}`;
       if (decoder && decoder.state !== "closed") decoder.close();
       decoder = new VideoDecoder({ output: draw, error: () => watch() });
@@ -63,6 +65,8 @@
   }
 
   watch();
+
+  $effect(() => void (localStorage.dim = dim ? "1" : ""));
 
   // ---- A finger
 
@@ -146,6 +150,7 @@
   <Button variant="quiet" onclick={() => touch("back")}>Back</Button>
   <Button variant="quiet" onclick={() => touch("home")}>Home</Button>
   <Button variant="quiet" onclick={() => touch("recents")}>Recent apps</Button>
+  <Button variant="quiet" onclick={() => touch({ dim: (dim = !dim) })}>{dim ? "Light up phone" : "Dim phone"}</Button>
 </nav>
 
 <style>

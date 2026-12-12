@@ -14,7 +14,7 @@ use crate::{
     phones::{self, Phones},
     sharing::{self, Sharing},
     transfers::Transfers,
-    web::{self, Web},
+    web::{self, Web, can_type},
 };
 
 pub const KIND: &str = if cfg!(target_os = "macos") { "mac" } else if cfg!(windows) { "windows" } else { "linux" };
@@ -154,7 +154,7 @@ pub fn device_info(net: State<Net>) -> Result<Value, String> {
 }
 
 /// Paired peers with their round-trip time in ms (null when not connected), nearby devices, file
-/// transfers, and why the mouse and keyboard can't be shared.
+/// transfers, why the mouse and keyboard can't be shared, and whether phones can move the pointer.
 #[tauri::command]
 pub fn devices(app: AppHandle, net: State<Net>, transfers: State<Transfers>) -> Result<Value, String> {
     let node = net.node()?;
@@ -182,7 +182,7 @@ pub fn devices(app: AppHandle, net: State<Net>, transfers: State<Transfers>) -> 
         .map(|d| json!({ "name": d.name, "kind": d.kind, "fingerprint": d.fingerprint, "addr": d.addr, "version": d.version }))
         .collect();
     let input_error = sharing.and_then(|s| s.error());
-    Ok(json!({ "peers": peers, "nearby": nearby, "transfers": transfers.json(), "inputError": input_error }))
+    Ok(json!({ "peers": peers, "nearby": nearby, "transfers": transfers.json(), "inputError": input_error, "canType": can_type() }))
 }
 
 /// Shows a new 6-digit code for the other device to type. `web` is the page for phones, or why it

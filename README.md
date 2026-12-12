@@ -75,7 +75,8 @@ The [Android app](#get-mdesk) pairs by scanning a code, and stays linked while i
 
 - **Notifications** show up on the computer. Read them, answer them or clear them there.
 - **The phone's screen** opens in a window on the computer. Click to tap, drag to swipe, type to write. The phone
-  asks you first, every time.
+  asks you first, every time. **Dim phone** makes its own screen as dark as it goes meanwhile; Android can't switch it
+  off and still share it.
 - **Photos, files and copied text** go both ways. **Share** in any app sends to the computer.
 - **The phone is a trackpad and keyboard** for the computer.
 
@@ -143,14 +144,15 @@ npm run tauri build    # make an installer
 1. Open mDesk on both computers, on the same network.
 2. Click **Pair a device** on both, and type the code from one into the other.
 3. Click the other computer and choose its place under **Share mouse and keyboard**. A Mac also needs
-   the Accessibility and Input Monitoring permissions; the panel has a button that takes you there.
+   the Accessibility and Input Monitoring permissions; the panel has a button that takes you there. On macOS 27,
+   Accessibility is called Device Control and Data Access. After an update, remove mDesk there and add it again.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/pair-light.png">
   <img src="docs/images/pair-dark.png" width="100%" alt="The pairing panel, with a QR code for a phone to scan and a 6-digit code to type on another computer.">
 </picture>
 
-**For an Android phone,** install the app, tap **Scan to pair** and point it at the QR code under **Pair a device**. Then
+**For an Android phone,** install the app, open it and scan the QR code under **Pair a device**. Then
 choose on the phone what goes to the computer. For notifications, and for clicking on the phone's screen, Android
 asks you to allow mDesk in its settings. If that switch is greyed out, open **App info** for mDesk, then the three
 dots, then **Allow restricted settings**.

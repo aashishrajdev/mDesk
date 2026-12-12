@@ -394,7 +394,7 @@ impl Web {
             json!({
                 "name": d.name, "kind": d.kind, "fingerprint": d.id, "addr": live.and_then(|l| l.addr), "rtt": null,
                 "clipboard": self.clipboard_on(&d.id), "input": null,
-                "web": { "connected": connected, "waiting": waiting, "input": can_type() },
+                "web": { "connected": connected, "waiting": waiting },
             })
         };
         s.devices.iter().map(phone).collect()

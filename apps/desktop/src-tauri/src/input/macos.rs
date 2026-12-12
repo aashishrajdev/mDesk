@@ -103,7 +103,7 @@ pub fn start(handler: impl FnMut(InputEvent) -> Verdict + Send + 'static) -> Res
         Ok(run_loop) => Ok(Capture { run_loop, stop, thread: Some(thread) }),
         Err(_) => {
             let _ = thread.join();
-            Err("Can't capture input. Allow mDesk under Privacy & Security > Accessibility and Input Monitoring in System Settings.".into())
+            Err("Can't capture input. In System Settings > Privacy & Security, allow mDesk under Accessibility (Device Control and Data Access on macOS 27) and under Input Monitoring. Is it on already? Remove it with the minus button and add it again, because macOS asks again after an update.".into())
         }
     }
 }

@@ -17,6 +17,7 @@
   let nearby = $state<Nearby[]>([]);
   let transfers = $state<Transfer[]>([]);
   let inputError = $state<string | null>(null); // why the mouse and keyboard can't be shared
+  let canType = $state(true); // whether a phone can move our pointer and type
   let mismatch = $state<Record<string, number>>({}); // peer fingerprint → its protocol version
   let selected = $state<string>(); // fingerprint whose side panel is open
   let pairing = $state(false);
@@ -44,8 +45,8 @@
   );
 
   async function refresh() {
-    type Devices = { peers: Peer[]; nearby: Nearby[]; transfers: Transfer[]; inputError: string | null };
-    ({ peers, nearby, transfers, inputError } = await invoke<Devices>("devices"));
+    type Devices = { peers: Peer[]; nearby: Nearby[]; transfers: Transfer[]; inputError: string | null; canType: boolean };
+    ({ peers, nearby, transfers, inputError, canType } = await invoke<Devices>("devices"));
   }
 
   // Live link status: re-read every 2 s while the window is visible, and faster while files move.
@@ -239,8 +240,12 @@
               <p class="label">Push the pointer past that edge of the screen. Ctrl+Alt+Esc brings it back.</p>
             {/if}
           {/if}
-          {#if sel.web && !sel.web.input}
-            <p class="error">To use {sel.name} as a trackpad, allow mDesk under Accessibility in System Settings.</p>
+          {#if !canType && (sel.web || sel.kind === "android")}
+            <p class="error">
+              To use {sel.name} as a trackpad, allow mDesk in System Settings, under Accessibility (Device Control and Data
+              Access on macOS 27). Is it on already? Remove it with the minus button and add it again, because macOS asks
+              again after an update.
+            </p>
             <Button onclick={() => invoke("input_permissions", { request: true })}>Open System Settings</Button>
           {/if}
           {#if sel.kind === "android" && !sel.web}

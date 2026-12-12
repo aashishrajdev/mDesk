@@ -56,6 +56,8 @@ pub enum Touch {
     Back,
     Home,
     Recents,
+    /// The phone's own screen at its darkest, or back as it was.
+    Dim(bool),
 }
 
 /// One compressed frame of a phone's screen: H.264 with start codes (Annex B).
@@ -200,6 +202,7 @@ mod tests {
             Message::Notice(notice),
             Message::Acts(vec![Act::Move(1.0, -2.5), Act::Combo(vec![29], 'c')]),
             Message::Touch(Touch::Stroke(vec![(0.5, 0.5), (0.5, 0.1)], 200)),
+            Message::Touch(Touch::Dim(true)),
             Message::Answer { key: "0|chat|1".into(), text: Some("Yes!".into()) },
         ] {
             a.send(b.fingerprint(), &message).await.unwrap();

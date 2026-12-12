@@ -15,7 +15,7 @@ export type Peer = {
   input: { side: Side | null; ready: boolean } | null;
   /** A phone or tablet that uses the page: whether that is open, how many files wait there for a
       tap, and whether this computer lets it move the pointer. */
-  web?: { connected: boolean; waiting: number; input: boolean };
+  web?: { connected: boolean; waiting: number };
 };
 export type Notice = {
   key: string;
