@@ -23,14 +23,35 @@ pub struct NearbyDevice {
 
 pub(crate) struct Discovery(ServiceDaemon);
 
+impl NearbyDevice {
+    /// Reads a device's TXT record. Anything malformed is ignored: it comes from anyone on the LAN.
+    pub(crate) fn read<'a>(txt: impl Fn(&str) -> Option<&'a str>, addr: SocketAddr) -> Option<Self> {
+        let fingerprint = txt("fp")?;
+        if fingerprint.len() != 64 || !fingerprint.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            return None;
+        }
+        Some(Self {
+            name: txt("name")?.to_owned(),
+            kind: DeviceKind::parse(txt("kind")?)?,
+            fingerprint: fingerprint.to_owned(),
+            version: txt("v")?.parse().ok()?,
+            addr,
+        })
+    }
+}
+
+/// What a device says about itself.
+pub(crate) fn txt(name: &str, fingerprint: &str) -> [(&'static str, String); 4] {
+    let kind = DeviceKind::this().as_str().to_owned();
+    [("name", name.to_owned()), ("kind", kind), ("fp", fingerprint.to_owned()), ("v", PROTOCOL_VERSION.to_string())]
+}
+
 impl Discovery {
     /// Advertises this device and sends `Event::Nearby` / `Event::NearbyGone` for others.
     pub(crate) fn start(name: &str, fingerprint: &str, port: u16, tx: UnboundedSender<Event>) -> Result<Self> {
         let daemon = ServiceDaemon::new()?;
         let instance = &fingerprint[..16];
-        let version = PROTOCOL_VERSION.to_string();
-        let txt = [("name", name), ("kind", DeviceKind::this().as_str()), ("fp", fingerprint), ("v", &version)];
-        let mut info = ServiceInfo::new(SERVICE, instance, &format!("{instance}.local."), "", port, &txt[..])?
+        let mut info = ServiceInfo::new(SERVICE, instance, &format!("{instance}.local."), "", port, &txt(name, fingerprint)[..])?
             .enable_addr_auto();
         info.set_host_ttl(TTL)?;
         info.set_other_ttl(TTL)?;
@@ -71,19 +92,9 @@ impl Discovery {
     }
 }
 
-/// Reads a peer's TXT record. Anything malformed is ignored: it comes from anyone on the LAN.
 fn parse(s: &ResolvedService) -> Option<NearbyDevice> {
-    let fingerprint = s.get_property_val_str("fp")?;
-    if fingerprint.len() != 64 || !fingerprint.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-        return None;
-    }
-    Some(NearbyDevice {
-        name: s.get_property_val_str("name")?.to_owned(),
-        kind: DeviceKind::parse(s.get_property_val_str("kind")?)?,
-        fingerprint: fingerprint.to_owned(),
-        version: s.get_property_val_str("v")?.parse().ok()?,
-        addr: SocketAddr::new(s.get_addresses_v4().into_iter().min()?.into(), s.get_port()),
-    })
+    let addr = SocketAddr::new(s.get_addresses_v4().into_iter().min()?.into(), s.get_port());
+    NearbyDevice::read(|key| s.get_property_val_str(key), addr)
 }
 
 #[cfg(test)]

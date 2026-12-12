@@ -14,8 +14,8 @@ android {
         applicationId = "dev.mdesk"
         minSdk = 29
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         // shortcut: 64-bit ARM only, which is every phone of the last years; add x86_64 for emulators.
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -58,12 +58,12 @@ val cargo = tasks.register<Exec>("cargo") {
     val installed = File(System.getProperty("user.home"), ".cargo/bin/cargo")
     commandLine(
         if (installed.exists()) installed.path else "cargo",
-        "build", "--release", "--package", "mdesk-android", "--target", target,
+        "rustc", "--release", "--package", "mdesk-phone", "--lib", "--crate-type", "cdylib", "--target", target,
     )
 }
 val nativeLibs = tasks.register<Sync>("nativeLibs") {
     dependsOn(cargo)
-    from(repo.resolve("target/$target/release/libmdesk_android.so"))
+    from(repo.resolve("target/$target/release/libmdesk_phone.so"))
     into(layout.buildDirectory.dir("native/arm64-v8a"))
 }
 android.sourceSets["main"].jniLibs.directories.add(layout.buildDirectory.dir("native").get().asFile.path)

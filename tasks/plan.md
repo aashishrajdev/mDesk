@@ -12,8 +12,8 @@ no account, no server and no cloud. The goal is to be light and fast, which Task
 
 ## Decisions made with the user (2026-12-12)
 
-- **Devices:** Mac, Windows, Linux, and Android phones and tablets. iPhone and iPad join through a web
-  page that the computer serves. A real iPhone app comes later: it needs Xcode and an Apple account.
+- **Devices:** Mac, Windows, Linux, and Android phones and tablets. iPhone and iPad join through
+  their own app, or a web page that the computer serves.
 - **Scope:** everything in phases 1 to 9 that the systems allow.
 - **Features first:**
   - shared mouse and keyboard
@@ -36,6 +36,11 @@ no account, no server and no cloud. The goal is to be light and fast, which Task
   Android system services that run in Kotlin without a visible window. Tauri's Android mode is
   built around a webview screen. The logic stays shared Rust. Three JNI functions that pass JSON are
   enough for it, so there are no generated bindings (UniFFI) to build and ship.
+- **iPhone and iPad app: a SwiftUI shell over the same JSON calls, through C.** iOS differs in three ways:
+  - It stops an app's connections when you leave it. So the core starts and stops with the app, and the
+    iPhone always dials: it knows best when it is there.
+  - It keeps multicast to itself. So the app asks the system (Bonjour) and tells the core what it found.
+  - It asks every time an app reads the clipboard, except through the system's own Paste button.
 - **One connection per device pair: QUIC (`quinn`).** One link carries input, clipboard, files and video:
   - TLS 1.3 encryption is built in.
   - Independent streams mean a file transfer never delays a click.
@@ -134,6 +139,8 @@ passed yet.
 - [x] Task 15: Android app for phones and tablets (Rust core via JNI, always-on service, pairing)
 - [x] Task 16: Clipboard between phone and computer
 - [x] Task 17: Files between phone and computer (share sheet)
+- [x] Task 49: The iPhone and iPad app (tried in the simulator so far)
+- [ ] Task 50: Share several things from an iPhone's share sheet, and watch its screen on the computer
 
 ### Checkpoint D: The phone pairs with Mac, Windows and Linux and shares the clipboard and files
 
@@ -240,4 +247,4 @@ and the screen stream (Task 23) to take about twice their share.
 Bluetooth and Wi-Fi Direct links, control of the Windows login screen and admin prompts, an AirPlay
 receiver, phone to phone, control of many computers at once, TV.
 
-**Platforms and infrastructure:** a real iPhone and iPad app, auto-update.
+**Platforms and infrastructure:** auto-update.

@@ -14,7 +14,7 @@
   <img alt="Windows" src="https://img.shields.io/badge/Windows-x64-ff5a1f?labelColor=0b0c0e">
   <img alt="Linux" src="https://img.shields.io/badge/Linux-X11%20%7C%20Wayland-ff5a1f?labelColor=0b0c0e">
   <img alt="Android 10 or newer" src="https://img.shields.io/badge/Android-10%2B-ff5a1f?labelColor=0b0c0e">
-  <img alt="iPhone and iPad join in their browser" src="https://img.shields.io/badge/iPhone%20%26%20iPad-in%20the%20browser-5c6068?labelColor=0b0c0e">
+  <img alt="iOS and iPadOS 17 or newer, or any browser" src="https://img.shields.io/badge/iPhone%20%26%20iPad-17%2B%20or%20the%20browser-ff5a1f?labelColor=0b0c0e">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-5c6068?labelColor=0b0c0e"></a>
 </p>
 
@@ -83,9 +83,22 @@ The [Android app](#get-mdesk) pairs by scanning a code, and stays linked while i
 - **Photos, files and copied text** go both ways. **Share** in any app sends to the computer.
 - **The phone is a trackpad and keyboard** for the computer.
 
-### iPhone, iPad, or no app
+### Your iPhone and iPad
 
-Scan the same code with the camera, and mDesk opens in the browser:
+The [iPhone and iPad app](#get-mdesk) pairs by scanning a code, and links again about a second after you open it:
+
+- **A trackpad and keyboard** for the computer.
+- **Photos and files** go both ways. What arrives stays in the Files app, in the mDesk folder.
+- **Copied text** goes both ways with a tap. What you copy on the computer while mDesk is open on the phone is ready to
+  paste by itself.
+- **On an iPad** the trackpad sits next to everything else.
+
+iOS pauses apps you leave, so mDesk is linked only while it's open. It also lets no app read other apps' notifications
+or move a pointer, so those stay with Android.
+
+### No app? Use the browser
+
+Scan the same code with the camera, and mDesk opens in the browser, on any phone or tablet:
 
 - The screen becomes a **trackpad**: tap to click, two fingers to scroll. What you type shows up on the
   computer.
@@ -116,6 +129,9 @@ Every change to the code builds fresh installers for all systems:
 **For Android,** download the APK from the [releases](https://github.com/aashishrajdev/mDesk/releases) on your phone
 and open it. It needs Android 10 or newer. Install the same version on the phone and the computers.
 
+**For an iPhone or iPad** there is no download yet, because Apple only lets paid developer accounts hand out apps. You
+can [build it yourself](#build-the-iphone-app) with Xcode and a free Apple account, or [use the browser](#no-app-use-the-browser).
+
 The apps aren't signed yet, so your system warns you the first time:
 
 - **macOS:** open mDesk once, then go to **System Settings › Privacy & Security** and click **Open Anyway**.
@@ -142,6 +158,28 @@ npm run tauri build    # make an installer
 
 </details>
 
+<a id="build-the-iphone-app"></a>
+<details>
+<summary><b>Build the iPhone and iPad app</b></summary>
+
+You need a Mac with Xcode 16 or newer, and Rust with both iPhone targets:
+
+```sh
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+open apps/ios/mDesk.xcodeproj
+```
+
+In Xcode, pick a simulator and press Run. For your own iPhone or iPad:
+
+1. Open the **mDesk** target, then **Signing & Capabilities**, and choose your team.
+2. Change the bundle identifier to one of your own. Each one belongs to a single account.
+3. Connect the device, pick it at the top, and press Run. On the device, allow **Developer Mode** and trust your
+   account when iOS asks.
+
+With a free account the app works for 7 days. After that, press Run again.
+
+</details>
+
 ## Set up your desk
 
 1. Open mDesk on both computers, on the same network.
@@ -161,7 +199,9 @@ keyboard, Android asks you to allow mDesk in its settings. If that switch is gre
 then the three dots, then **Allow restricted settings**. To push the pointer onto the phone, click the phone on the
 computer and choose its place under **Share mouse and keyboard**.
 
-**For an iPhone, an iPad, or without the app:**
+**For the iPhone or iPad app,** open it, allow the camera and the local network, and scan the same code.
+
+**Without the app:**
 
 1. Click **Pair a device** on the computer, and scan the QR code with the phone's camera.
 2. The browser warns you once, because your computer made its own certificate. On an iPhone or iPad, tap
@@ -206,6 +246,8 @@ datagrams, everything else uses reliable streams.</sub>
 | [`crates/core`](crates/core): discovery, pairing, the encrypted link, input, clipboard, files | Rust, [quinn](https://github.com/quinn-rs/quinn) |
 | [`apps/desktop`](apps/desktop): the app for Mac, Windows and Linux | [Tauri 2](https://tauri.app), Svelte |
 | [`apps/android`](apps/android): the app for Android phones and tablets | Kotlin, Jetpack Compose |
+| [`apps/ios`](apps/ios): the app for iPhone and iPad | Swift, SwiftUI |
+| [`crates/phone`](crates/phone): what both phone apps share | Rust |
 
 The look is described in [docs/design.md](docs/design.md).
 
@@ -222,7 +264,8 @@ The look is described in [docs/design.md](docs/design.md).
 | The phone's screen on the computer, with mouse and keyboard | Built |
 | The computer's pointer and keyboard on the phone itself | Built |
 | Test it all on real desks | **Next** |
-| iPad and iPhone app | Planned |
+| iPhone and iPad app: files, copied text, trackpad | Built, tested in the simulator only |
+| Its share button and its screen on the computer | Planned |
 | Texts and calls on the computer | Planned |
 | Screens: use another device's screen, or make it an extra monitor | Planned |
 | Sound, camera and microphone between devices | Planned |

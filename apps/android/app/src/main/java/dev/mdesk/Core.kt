@@ -4,10 +4,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-/** The mDesk core, written in Rust (apps/android/rust). Failures arrive as a RuntimeException. */
+/** The mDesk core, written in Rust (crates/phone). Failures arrive as a RuntimeException. */
 object Core {
     init {
-        System.loadLibrary("mdesk_android")
+        System.loadLibrary("mdesk_phone")
     }
 
     @JvmStatic

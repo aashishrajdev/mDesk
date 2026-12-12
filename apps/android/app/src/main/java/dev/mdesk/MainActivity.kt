@@ -334,7 +334,7 @@ private fun Pairing(state: State, blocked: Boolean, back: () -> Unit) {
     val c = LocalColors.current
     var typing by rememberSaveable { mutableStateOf(false) }
     var to by rememberSaveable { mutableStateOf<String?>(null) }
-    val nearby = state.devices.filter { !it.paired && it.kind != "android" }
+    val nearby = state.devices.filter { !it.paired && it.kind !in listOf("android", "iphone", "ipad") }
     if (state.devices.any { it.paired }) Button("← Back", quiet = true, onClick = back)
     Label(if (typing) "Type the code" else "Scan to pair", size = 30.sp, bold = true)
     Problems(state, blocked)

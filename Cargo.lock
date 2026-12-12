@@ -2503,7 +2503,7 @@ dependencies = [
 
 [[package]]
 name = "mdesk"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "arboard",
  "ashpd",
@@ -2535,21 +2535,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "mdesk-android"
-version = "0.2.0"
-dependencies = [
- "jni",
- "mdesk-core",
- "qrcode",
- "rqrr",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "mdesk-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "blake3",
  "mdns-sd",
@@ -2563,6 +2550,19 @@ dependencies = [
  "sha2 0.10.9",
  "spake2",
  "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
+name = "mdesk-phone"
+version = "0.3.0"
+dependencies = [
+ "jni",
+ "mdesk-core",
+ "qrcode",
+ "rqrr",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 

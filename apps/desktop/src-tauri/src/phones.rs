@@ -70,7 +70,7 @@ pub fn on_event(app: &AppHandle, node: &Node, e: &Event) -> bool {
         }
         Event::Message { from, message: Message::Acts(acts) } => {
             // Computers ask for a place next to this one first. Phones are only ever paired for this.
-            if node.peers().iter().any(|p| p.fingerprint == *from && p.kind == DeviceKind::Android) {
+            if node.peers().iter().any(|p| p.fingerprint == *from && (p.kind == DeviceKind::Android || p.kind.is_ios())) {
                 if can_type() {
                     app.state::<std::sync::Arc<Web>>().act(acts.clone());
                 } else {

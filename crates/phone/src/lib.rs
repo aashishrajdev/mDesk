@@ -1,20 +1,22 @@
-//! The mDesk core inside the Android app. Kotlin calls it with a command and JSON, and hears events
-//! as JSON. See `Core.kt` for the other side.
+//! The mDesk core inside the phone apps. They call it with a command and JSON, and hear events as
+//! JSON. `android.rs` and `ios.rs` are the two ways in.
+
+#[cfg(not(target_os = "ios"))]
+mod android;
+#[cfg(not(target_os = "android"))]
+mod ios;
 
 use std::{
+    collections::HashMap,
     error::Error,
-    net::{IpAddr, SocketAddr},
+    io,
+    net::{IpAddr, Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard, PoisonError, mpsc::Receiver},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc::Receiver},
 };
 
-use jni::{
-    JNIEnv, JavaVM,
-    objects::{GlobalRef, JByteArray, JClass, JString, JValue},
-    sys::{jboolean, jint, jlong, jstring},
-};
 use mdesk_core::{
-    Act, Clip, DEFAULT_PORT, Event, Input, InputEvent, Message, Node, Notice, PROTOCOL_VERSION, Picture, Screen, ScreenSender,
+    Act, Clip, DEFAULT_PORT, Event, Input, InputEvent, Message, Node, Notice, PROTOCOL_VERSION, Screen, ScreenSender,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -36,125 +38,54 @@ fn core() -> MutexGuard<'static, Option<Core>> {
     CORE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// `Core.start(dir, name, downloads)`: does nothing when it already runs.
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_mdesk_Core_start<'a>(
-    mut env: JNIEnv<'a>,
-    class: JClass<'a>,
-    dir: JString<'a>,
-    name: JString<'a>,
-    downloads: JString<'a>,
-) {
-    let mut start = || -> Result<()> {
-        let mut core = core();
-        if core.is_some() {
-            return Ok(());
-        }
-        let dir: String = env.get_string(&dir)?.into();
-        let name: String = env.get_string(&name)?.into();
-        let downloads: String = env.get_string(&downloads)?.into();
-        let (vm, class) = (env.get_java_vm()?, env.new_global_ref(&class)?);
-        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
-        let (node, mut events) = runtime.block_on(Node::start(Path::new(&dir), &name, DEFAULT_PORT))?;
-        node.set_download_dir(downloads.into());
-        let (inputs, input_vm, input_class) = (node.inputs(), env.get_java_vm()?, class.clone());
-        std::thread::spawn(move || {
-            each_input(&inputs, |Input { from, event }| {
-                let json = json!({ "type": "input", "fingerprint": &*from, "input": event });
-                if let Err(e) = tell(&input_vm, &input_class, &json) {
-                    eprintln!("the app did not hear the mouse: {e}");
-                }
-            });
-        });
-        runtime.spawn(async move {
-            while let Some(event) = events.recv().await {
-                if let Some(json) = event_json(event)
-                    && let Err(e) = tell(&vm, &class, &json)
-                {
-                    eprintln!("the app did not hear an event: {e}");
-                }
-            }
-        });
-        *core = Some(Core { node, name, runtime });
-        Ok(())
-    };
-    if let Err(e) = start() {
-        throw(&mut env, &*e);
+/// Does nothing when it already runs. `tell` hears events, on a few threads.
+fn start(dir: &Path, name: String, downloads: PathBuf, tell: Arc<dyn Fn(&Value) + Send + Sync>) -> Result<()> {
+    let mut core = core();
+    if core.is_some() {
+        return Ok(());
     }
+    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
+    let started = match runtime.block_on(Node::start(dir, &name, DEFAULT_PORT)) {
+        // Another mDesk has it: in a simulator, the one on the Mac. Others find this port on mDNS.
+        Err(mdesk_core::Error::Io(e)) if e.kind() == io::ErrorKind::AddrInUse => runtime.block_on(Node::start(dir, &name, 0)),
+        started => started,
+    };
+    let (node, mut events) = started?;
+    node.set_download_dir(downloads);
+    let (inputs, tell_input) = (node.inputs(), tell.clone());
+    std::thread::spawn(move || {
+        each_input(&inputs, |Input { from, event }| {
+            tell_input(&json!({ "type": "input", "fingerprint": &*from, "input": event }));
+        });
+    });
+    runtime.spawn(async move {
+        while let Some(event) = events.recv().await {
+            if let Some(json) = event_json(event) {
+                tell(&json);
+            }
+        }
+    });
+    *core = Some(Core { node, name, runtime });
+    Ok(())
 }
 
-/// `Core.stop()`: says goodbye on the network, so that computers drop this device at once.
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_mdesk_Core_stop<'a>(_env: JNIEnv<'a>, _class: JClass<'a>) {
+/// Says goodbye on the network, so that computers drop this device at once.
+fn stop() {
     if let Some(Core { node, runtime, .. }) = core().take() {
         runtime.block_on(node.shutdown());
         runtime.shutdown_background();
     }
 }
 
-/// `Core.call(command, args)`: waits for the answer, so never call it on the main thread.
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_mdesk_Core_call<'a>(
-    mut env: JNIEnv<'a>,
-    _class: JClass<'a>,
-    command: JString<'a>,
-    args: JString<'a>,
-) -> jstring {
-    let mut call = || -> Result<jstring> {
-        let command: String = env.get_string(&command)?.into();
-        let args: String = env.get_string(&args)?.into();
-        // Not locked while it runs: pairing takes seconds.
-        let (node, name, handle) = {
-            let core = core();
-            let core = core.as_ref().ok_or("mDesk is not running")?;
-            (core.node.clone(), core.name.clone(), core.runtime.handle().clone())
-        };
-        let answer = handle.block_on(run(&node, &name, &command, serde_json::from_str(&args)?))?;
-        Ok(env.new_string(answer.to_string())?.into_raw())
+/// Waits for the answer.
+fn call(command: &str, args: &str) -> Result<Value> {
+    // Not locked while it runs: pairing takes seconds.
+    let (node, name, handle) = {
+        let core = core();
+        let core = core.as_ref().ok_or("mDesk is not running")?;
+        (core.node.clone(), core.name.clone(), core.runtime.handle().clone())
     };
-    call().unwrap_or_else(|e| {
-        throw(&mut env, &*e);
-        std::ptr::null_mut()
-    })
-}
-
-/// `Core.picture(data, width, height, key, time)`: sends a frame of this screen. Returns 1 when it is
-/// on its way, 0 when a key picture is needed next, and -1 when nobody watches any more.
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_mdesk_Core_picture<'a>(
-    env: JNIEnv<'a>,
-    _class: JClass<'a>,
-    data: JByteArray<'a>,
-    width: jint,
-    height: jint,
-    key: jboolean,
-    time: jlong,
-) -> jint {
-    let screen = SCREEN.lock().unwrap_or_else(PoisonError::into_inner);
-    let (Some(screen), Ok(data)) = (&*screen, env.convert_byte_array(&data)) else { return -1 };
-    let picture = Picture { width: width as u16, height: height as u16, key: key != 0, time: time as u64, data };
-    screen.send(picture).map_or(-1, jint::from)
-}
-
-/// `Core.qr(luma, stride, width, height)`: the text of a QR code in a camera picture, or null.
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_mdesk_Core_qr<'a>(
-    env: JNIEnv<'a>,
-    _class: JClass<'a>,
-    luma: JByteArray<'a>,
-    stride: jint,
-    width: jint,
-    height: jint,
-) -> jstring {
-    let found = env.convert_byte_array(&luma).ok().and_then(|l| read_qr(&l, stride as usize, width as usize, height as usize));
-    found.and_then(|text| env.new_string(text).ok()).map_or(std::ptr::null_mut(), |s| s.into_raw())
-}
-
-fn read_qr(luma: &[u8], stride: usize, width: usize, height: usize) -> Option<String> {
-    // The last row may be shorter than the others.
-    let at = |x, y| luma.get(y * stride + x).copied().unwrap_or(255);
-    let mut image = rqrr::PreparedImage::prepare_from_greyscale(width, height, at);
-    image.detect_grids().iter().find_map(|grid| grid.decode().ok()).map(|(_, text)| text)
+    handle.block_on(run(&node, &name, command, serde_json::from_str(args)?))
 }
 
 /// Passes on what a computer's mouse and keyboard do here, until the node is gone. A mouse can move a
@@ -172,28 +103,6 @@ fn each_input(inputs: &Receiver<Input>, mut pass: impl FnMut(Input)) {
     }
 }
 
-/// Kotlin gets it as an exception with this message.
-fn throw(env: &mut JNIEnv, e: &dyn Error) {
-    if !env.exception_check().unwrap_or(true) {
-        let _ = env.throw_new("java/lang/RuntimeException", e.to_string());
-    }
-}
-
-fn tell(vm: &JavaVM, class: &GlobalRef, event: &Value) -> jni::errors::Result<()> {
-    // Stays attached: only the runtime's two threads and the one for the mouse get here.
-    let mut env = vm.attach_current_thread_permanently()?;
-    env.with_local_frame(4, |env| {
-        let json = env.new_string(event.to_string())?;
-        let class = <&JClass>::from(class.as_obj());
-        let told = env.call_static_method(class, "onEvent", "(Ljava/lang/String;)V", &[JValue::Object(&json)]);
-        if told.is_err() && env.exception_check()? {
-            env.exception_describe()?;
-            env.exception_clear()?;
-        }
-        told.map(drop)
-    })
-}
-
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct Args {
@@ -208,6 +117,9 @@ struct Args {
     notice: Option<Notice>,
     width: f64,
     height: f64,
+    txt: HashMap<String, String>,
+    addrs: Vec<Ipv4Addr>,
+    port: u16,
 }
 
 async fn run(node: &Node, name: &str, command: &str, args: Args) -> Result<Value> {
@@ -238,6 +150,10 @@ async fn run(node: &Node, name: &str, command: &str, args: Args) -> Result<Value
             match node.pair(addr, &args.code).await {
                 Ok(peer) => Ok(json!({ "fingerprint": peer.fingerprint })),
                 Err(mdesk_core::Error::Timeout(_)) => Err(format!("No answer from {addr}. Is mDesk open there?").into()),
+                // A computer with mDesk 0.2 doesn't know what an iPhone is, and hangs up.
+                Err(mdesk_core::Error::Connection(_) | mdesk_core::Error::Read(_)) => {
+                    Err("The computer ended the pairing. Install the newest mDesk on both.".into())
+                }
                 Err(e) => Err(e.into()),
             }
         }
@@ -264,6 +180,15 @@ async fn run(node: &Node, name: &str, command: &str, args: Args) -> Result<Value
             *SCREEN.lock().unwrap_or_else(PoisonError::into_inner) = None;
             Ok(Value::Null)
         }
+        "wantText" => Ok(json!(node.send(&args.fingerprint, &Message::WantClipboard).await?)),
+        // What to say about this device on mDNS, where the app does that.
+        "service" => Ok(json!({ "port": node.port(), "txt": HashMap::from(node.txt()) })),
+        "found" => {
+            // Any of them works; the same one each time, so that it doesn't look like a change.
+            let ip = args.addrs.iter().min().ok_or("no address")?;
+            Ok(json!(node.found(&args.txt, SocketAddr::new((*ip).into(), args.port))))
+        }
+        "gone" => Ok(json!(node.gone(&args.fingerprint))),
         "cancel" => Ok(json!(node.cancel_transfer(args.id))),
         _ => Err(format!("unknown command {command}").into()),
     }
@@ -348,22 +273,5 @@ mod tests {
         let json = json!([go(2.5), click(true), InputEvent::Key { code: 30, down: true }, InputEvent::Scroll { dx: 0, dy: -3 }]);
         let read = r#"[{"MouseMove":{"dx":1.0,"dy":0.0,"x":2.5,"y":2.0}},{"Button":{"button":"Left","down":true}},{"Key":{"code":30,"down":true}},{"Scroll":{"dx":0,"dy":-3}}]"#;
         assert_eq!(json.to_string(), read);
-    }
-
-    /// The same code that the desktop app shows, drawn into a camera picture with wider rows.
-    #[test]
-    fn reads_the_pairing_code() {
-        let link = "https://192.168.43.121:47123/#482915";
-        let code = qrcode::QrCode::new(link).unwrap();
-        let (modules, width) = (code.to_colors(), code.width());
-        let (dot, edge, stride, w, h) = (6, 80, 704, 640, 480);
-        let mut luma = vec![230_u8; stride * h];
-        for (i, _) in modules.iter().enumerate().filter(|(_, m)| **m == qrcode::Color::Dark) {
-            for (dx, dy) in (0..dot * dot).map(|n| (n % dot, n / dot)) {
-                luma[(edge + i / width * dot + dy) * stride + edge + i % width * dot + dx] = 30;
-            }
-        }
-        assert_eq!(read_qr(&luma, stride, w, h).as_deref(), Some(link));
-        assert_eq!(read_qr(&[200; 640 * 480], 640, 640, 480), None);
     }
 }

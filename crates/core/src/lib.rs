@@ -19,6 +19,8 @@ pub use files::{NewFile, Transfer};
 pub use identity::web_tls;
 pub use input::{Button, Control, Held, Input, InputEvent};
 pub use phone::{Act, Notice, Picture, ScreenSender, Touch};
+#[cfg(target_os = "ios")]
+pub use proto::IPAD;
 pub use proto::{DeviceKind, Message, PROTOCOL_VERSION};
 pub use session::{DEFAULT_PORT, Event, Node};
 pub use store::Peer;
@@ -83,7 +85,7 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 mod tests {
     #[test]
     fn version_is_set() {
-        assert_eq!(super::version(), "0.2.0");
+        assert_eq!(super::version(), "0.3.0");
     }
 }
 

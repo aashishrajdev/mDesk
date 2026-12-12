@@ -285,7 +285,7 @@ when typing on Linux.
 **Verification:** Android build. Manual on your phone (open question 1).
 **Dependencies:** 4, 7
 **Files:** `apps/android/` (new Gradle project), `apps/android/app/src/main/java/dev/mdesk/{MainActivity.kt,LinkService.kt}`,
-`apps/android/rust/src/lib.rs`
+`crates/phone/src/android.rs`
 **Scope:** M
 
 ### Task 16: Clipboard between phone and computer
@@ -454,6 +454,38 @@ and the wheel into touches.
 **Verification:** core test for the restart; manual on the phone.
 **Dependencies:** 14, 24
 **Files:** `apps/android/app/src/main/java/dev/mdesk/Mouse.kt`, `apps/desktop/src-tauri/src/sharing.rs`
+**Scope:** M
+
+### Task 49: The iPhone and iPad app
+**Description:** A SwiftUI app (iOS and iPadOS 17+) over the shared core: pairing by QR code or by typing,
+files both ways, copied text both ways, trackpad and keyboard. An iPad shows the trackpad next to the rest.
+
+**Acceptance criteria:**
+- [x] Pairs, links again within 2 s of opening, and says goodbye when closed *(simulator)*
+- [x] Photos, files and text go both ways; a file that is on its way goes on for a while after leaving *(simulator)*
+- [x] Tap, right click, drag, scroll, keys and typing arrive *(simulator)*
+- [ ] The same on a real iPhone and iPad, with the camera and the local network question
+- [ ] With the real desktop app on Mac, Windows and Linux
+
+**Left out:** keyboards that compose letters, such as Chinese and Japanese; copied pictures; hardware keyboards' arrow
+keys and shortcuts.
+**Verification:** `cargo test -p mdesk-phone`, checks at the start of debug builds, manual.
+**Dependencies:** 8, 9, 15
+**Files:** `apps/ios/`, `crates/phone/src/ios.rs`, `crates/core/src/{discovery.rs,session.rs}`
+**Scope:** L
+
+### Task 50: Share and show from an iPhone
+**Description:** Two app extensions, which need an App Group so that they can use the app's identity:
+- Share, for several photos, files, links and text from any app. Without it, iOS offers mDesk only for one file at a time.
+- A broadcast, for the iPhone's screen on the computer. iOS lets a computer watch it, not touch it.
+
+**Acceptance criteria:**
+- [ ] 10 photos shared from Photos arrive without opening mDesk
+- [ ] The screen shows up in the computer's window within 2 s of starting the broadcast
+
+**Verification:** Manual on a real iPhone.
+**Dependencies:** 23, 49
+**Files:** `apps/ios/`
 **Scope:** M
 
 ### Task 25: Adaptive quality, and stop when hidden

@@ -5,7 +5,7 @@ use std::{
     sync::Arc,
 };
 
-use mdesk_core::{DEFAULT_PORT, Error, Event, Message, Node, PROTOCOL_VERSION};
+use mdesk_core::{Clip, DEFAULT_PORT, Error, Event, Message, Node, PROTOCOL_VERSION};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -67,6 +67,20 @@ pub fn start(app: &AppHandle) {
                                 }
                             })
                             .await;
+                        }
+                        Event::Message { from, message: Message::WantClipboard } => {
+                            let (app, link) = (app.clone(), link.clone());
+                            tauri::async_runtime::spawn(async move {
+                                let clip = tauri::async_runtime::spawn_blocking({
+                                    let from = from.clone();
+                                    move || app.try_state::<Clipboard>().filter(|c| c.shared_with(&from))?.text()
+                                });
+                                if let Ok(Some(text)) = clip.await
+                                    && let Err(e) = link.send(&from, &Message::Clipboard(Clip::Text(text))).await
+                                {
+                                    eprintln!("clipboard not sent: {e}");
+                                }
+                            });
                         }
                         // Not passed on one by one: there can be thousands. The UI polls while any run.
                         Event::TransferProgress { id, peer, incoming, done, total, .. } => {
@@ -169,7 +183,9 @@ pub fn devices(app: AppHandle, net: State<Net>, transfers: State<Transfers>) -> 
             json!({
                 "name": p.name, "kind": p.kind, "fingerprint": p.fingerprint, "addr": p.addr, "rtt": rtt,
                 "notices": app.state::<Phones>().waiting(&p.fingerprint),
-                "clipboard": shared, "input": sharing.as_ref().map(|s| s.json(&p.fingerprint)),
+                "clipboard": shared,
+                // iOS lets no app move a pointer.
+                "input": sharing.as_ref().filter(|_| !p.kind.is_ios()).map(|s| s.json(&p.fingerprint)),
             })
         })
         .collect();

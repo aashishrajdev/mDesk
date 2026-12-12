@@ -23,8 +23,8 @@ use tokio::{
 };
 
 use crate::{
-    Error, Input, MAX_CLIP, NearbyDevice, Picture, Result,
-    discovery::Discovery,
+    DeviceKind, Error, Input, MAX_CLIP, NearbyDevice, Picture, Result,
+    discovery::{self, Discovery},
     identity::{ALPN_PAIR, ALPN_SESSION, Allow, Identity, peer_fingerprint},
     pairing,
     proto::{self, Message, PROTOCOL_VERSION},
@@ -133,7 +133,8 @@ impl Node {
         // Without mDNS (blocked network, tests) everything still works through IP:port.
         let (found_tx, mut found_rx) = unbounded_channel();
         let port = endpoint.local_addr()?.port();
-        let discovery = (!cfg!(test)).then(|| Discovery::start(name, &id.fingerprint, port, found_tx).ok()).flatten();
+        // On iOS only the system may use multicast: the app asks it, and says what it hears with `found`.
+        let discovery = (!cfg!(test) && !cfg!(target_os = "ios")).then(|| Discovery::start(name, &id.fingerprint, port, found_tx).ok()).flatten();
 
         let (events, rx) = unbounded_channel();
         let runtime = Handle::current();
@@ -284,6 +285,25 @@ impl Node {
 
     pub(crate) fn emit(&self, event: Event) {
         let _ = self.0.events.send(event);
+    }
+
+    /// What this device has to say about itself on mDNS, where the app does that: its TXT record.
+    pub fn txt(&self) -> [(&'static str, String); 4] {
+        discovery::txt(&self.0.name, self.fingerprint())
+    }
+
+    /// The app found a device on mDNS.
+    pub fn found(&self, txt: &HashMap<String, String>, addr: SocketAddr) {
+        if let Some(d) = NearbyDevice::read(|key| txt.get(key).map(String::as_str), addr)
+            && d.fingerprint != self.fingerprint()
+        {
+            self.on_discovery(Event::Nearby(d));
+        }
+    }
+
+    /// A device that the app found has left.
+    pub fn gone(&self, fingerprint: &str) {
+        self.on_discovery(Event::NearbyGone(fingerprint.to_owned()));
     }
 
     fn on_discovery(&self, event: Event) {
@@ -459,10 +479,14 @@ impl Node {
         });
     }
 
-    /// Only the side with the smaller fingerprint dials, so the two never race to build two links.
+    /// Only one side dials, so the two never race to build two links: the one with the smaller
+    /// fingerprint. An iPhone always does, because it knows best when it is there.
     fn ensure_dialer(&self, fp: &str) {
         let mut s = self.state();
-        if self.fingerprint() > fp || s.dialers.contains_key(fp) {
+        let Some(peer) = s.store.get(fp) else { return };
+        let (ours, theirs) = (DeviceKind::this().is_ios(), peer.kind.is_ios());
+        let dials = if ours == theirs { self.fingerprint() < fp } else { ours };
+        if !dials || s.dialers.contains_key(fp) {
             return;
         }
         let wake = Arc::new(Notify::new());
@@ -551,10 +575,7 @@ mod tests {
     use tokio::net::UdpSocket;
 
     use super::*;
-    use crate::{
-        DeviceKind,
-        test_util::{addr, next, node, paired, test_dir},
-    };
+    use crate::test_util::{addr, next, node, paired, test_dir};
 
     fn link(node: &Node, fp: &str) -> Connection {
         node.state().links[fp].conn.clone()
@@ -572,6 +593,20 @@ mod tests {
         let before = (sent(&ab), sent(&ba));
         sleep(Duration::from_secs(3)).await;
         assert_eq!((sent(&ab), sent(&ba)), before, "an idle link only sends the 15 s keep-alive");
+    }
+
+    #[tokio::test]
+    async fn the_app_can_do_the_finding() {
+        let ((a, _a_rx), (b, mut b_rx)) = (node("A").await, node("B").await);
+        let txt = HashMap::from(a.txt().map(|(key, value)| (key.to_owned(), value)));
+        b.found(&txt, addr(&a));
+        next(&mut b_rx, |e| matches!(e, Event::Nearby(d) if d.name == "A")).await;
+        a.found(&txt, addr(&a));
+        assert!(a.nearby().is_empty(), "itself");
+        b.found(&HashMap::from([("fp".to_owned(), "../x".to_owned())]), addr(&a));
+        assert_eq!(b.nearby().len(), 1, "garbage");
+        b.gone(a.fingerprint());
+        assert!(b.nearby().is_empty());
     }
 
     #[tokio::test]
@@ -605,6 +640,15 @@ mod tests {
         let err = a.dial(&fake.fingerprint, fake_addr).await.unwrap_err();
         assert!(matches!(err, Error::VersionMismatch { ours: PROTOCOL_VERSION, theirs: 99 }), "{err}");
         assert!(err.to_string().contains("update mDesk"));
+    }
+
+    #[tokio::test]
+    async fn a_computer_waits_for_iphones() {
+        let (a, _a_rx) = node("A").await;
+        for (fingerprint, kind) in [("f".repeat(64), DeviceKind::Iphone), ("g".repeat(64), DeviceKind::Windows)] {
+            a.add_peer(Peer { name: "x".into(), kind, fingerprint, addr: addr(&a) }).unwrap();
+        }
+        assert_eq!(a.state().dialers.keys().collect::<Vec<_>>(), [&"g".repeat(64)]);
     }
 
     #[tokio::test]

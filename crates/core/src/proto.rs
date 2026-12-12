@@ -1,6 +1,9 @@
 //! Wire format: postcard-encoded values, each framed by a 4-byte big-endian length.
 //! Never change the framing or `Message::Hello`, or older peers can't even say they're out of date.
 
+#[cfg(target_os = "ios")]
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
 use quinn::{RecvStream, SendStream};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
@@ -15,6 +18,11 @@ pub const PROTOCOL_VERSION: u32 = 3;
 /// Caps what a peer can make us allocate for one frame.
 const MAX_FRAME: usize = 16 << 20;
 
+/// Whether this is an iPad. Only the app can tell, so it says so before it starts the node.
+#[cfg(target_os = "ios")]
+pub static IPAD: AtomicBool = AtomicBool::new(false);
+
+/// Sent by its place in this list, so add at the end. Devices before 0.3 don't know iPhones and iPads.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum DeviceKind {
@@ -22,10 +30,20 @@ pub enum DeviceKind {
     Windows,
     Linux,
     Android,
+    Iphone,
+    Ipad,
 }
 
 impl DeviceKind {
+    /// Phones and tablets from Apple: mDesk runs there only while it is open, and can't move a pointer.
+    pub fn is_ios(self) -> bool {
+        matches!(self, Self::Iphone | Self::Ipad)
+    }
+
     pub(crate) fn this() -> Self {
+        #[cfg(target_os = "ios")]
+        return if IPAD.load(Relaxed) { Self::Ipad } else { Self::Iphone };
+        #[cfg(not(target_os = "ios"))]
         if cfg!(target_os = "macos") {
             Self::Mac
         } else if cfg!(windows) {
@@ -43,11 +61,13 @@ impl DeviceKind {
             Self::Windows => "windows",
             Self::Linux => "linux",
             Self::Android => "android",
+            Self::Iphone => "iphone",
+            Self::Ipad => "ipad",
         }
     }
 
     pub(crate) fn parse(s: &str) -> Option<Self> {
-        [Self::Mac, Self::Windows, Self::Linux, Self::Android].into_iter().find(|k| k.as_str() == s)
+        [Self::Mac, Self::Windows, Self::Linux, Self::Android, Self::Iphone, Self::Ipad].into_iter().find(|k| k.as_str() == s)
     }
 }
 
@@ -79,6 +99,8 @@ pub enum Message {
     Mirror(bool),
     /// Computer to phone: a finger, or a key, on the mirrored screen.
     Touch(Touch),
+    /// iPhone or iPad to computer: send what you copied last. It heard nothing while it was closed.
+    WantClipboard,
 }
 
 pub(crate) async fn write<T: Serialize>(send: &mut SendStream, msg: &T) -> Result<()> {

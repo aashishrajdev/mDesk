@@ -238,7 +238,7 @@
               <p class="label">Push the pointer past that edge of the screen. Ctrl+Alt+Esc brings it back.</p>
             {/if}
           {/if}
-          {#if !canType && (sel.web || sel.kind === "android")}
+          {#if !canType && (sel.web || ["android", "iphone", "ipad"].includes(sel.kind))}
             <p class="error">
               To use {sel.name} as a trackpad, allow mDesk in System Settings, under Accessibility (Device Control and Data
               Access on macOS 27). Is it on already? Remove it with the minus button and add it again, because macOS asks
