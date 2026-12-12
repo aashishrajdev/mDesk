@@ -31,6 +31,10 @@ object Core {
     @JvmStatic
     fun onEvent(json: String) = Desk.onEvent(JSONObject(json))
 
+    /** Called by Rust with the pictures of a computer's extra screen, and null when they end. */
+    @JvmStatic
+    fun onPicture(data: ByteArray?, width: Int, height: Int, key: Boolean) = Player.show(data, width, height, key)
+
     suspend fun ask(command: String, vararg args: Pair<String, Any?>): String =
         withContext(Dispatchers.IO) { call(command, JSONObject(mapOf(*args)).toString()) }
 }

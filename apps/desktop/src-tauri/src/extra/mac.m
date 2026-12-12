@@ -146,6 +146,24 @@ static SCDisplay *find(CGDirectDisplayID id, NSError **error) {
     return nil;
 }
 
+static OSStatus encoder(int32_t width, int32_t height, VTCompressionSessionRef *made) {
+    // Low latency: no picture waits for a later one.
+    NSDictionary *fast = @{(id)kVTVideoEncoderSpecification_EnableLowLatencyRateControl : @YES};
+    return VTCompressionSessionCreate(
+        NULL, width, height, kCMVideoCodecType_H264, (__bridge CFDictionaryRef)fast, NULL, NULL, NULL, NULL, made);
+}
+
+/// The first encoder takes a second or more to come up, the next ones a few milliseconds. This makes the first.
+void mdesk_extra_warm(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        VTCompressionSessionRef first = NULL;
+        if (encoder(1280, 720, &first) != noErr) return;
+        VTCompressionSessionInvalidate(first);
+        CFRelease(first);
+    });
+}
+
 /// macOS starts an upright screen with everything at half the size. This picks the sharp size instead.
 static void sharpen(CGDirectDisplayID screen, size_t width, size_t height) {
     NSDictionary *all = [NSDictionary dictionaryWithObject:@YES forKey:(__bridge NSString *)kCGDisplayShowDuplicateLowResolutionModes];
@@ -187,10 +205,7 @@ static NSString *begin(Extra *e, NSString *name, uint32_t serial, int32_t width,
     if (!e->display || ![e->display applySettings:settings]) return @"macOS didn't add the screen.";
     sharpen(e->display.displayID, width, height);
 
-    // Low latency: no picture waits for a later one.
-    NSDictionary *fast = @{(id)kVTVideoEncoderSpecification_EnableLowLatencyRateControl : @YES};
-    OSStatus status = VTCompressionSessionCreate(
-        NULL, width, height, kCMVideoCodecType_H264, (__bridge CFDictionaryRef)fast, NULL, NULL, NULL, NULL, &e->encoder);
+    OSStatus status = encoder(width, height, &e->encoder);
     if (status != noErr) return [NSString stringWithFormat:@"The Mac can't encode a screen of this size (%d).", (int)status];
     NSDictionary *how = @{
         (id)kVTCompressionPropertyKey_RealTime : @YES,

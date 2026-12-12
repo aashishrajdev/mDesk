@@ -19,10 +19,16 @@ unsafe extern "C" {
         to: *mut c_void,
         why: *mut *mut c_char,
     ) -> *mut c_void;
+    fn mdesk_extra_warm();
     fn mdesk_extra_refresh(extra: *mut c_void);
     fn mdesk_extra_bounds(extra: *mut c_void) -> CGRect;
     fn mdesk_extra_stop(extra: *mut c_void);
     fn free(text: *mut c_void);
+}
+
+/// Makes the first start quicker. Blocks for a second or more, once.
+pub fn warm() {
+    unsafe { mdesk_extra_warm() }
 }
 
 /// A screen that only exists on another device. Dropping it takes it away.

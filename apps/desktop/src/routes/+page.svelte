@@ -257,7 +257,7 @@
               <Button onclick={() => act("stop_extra", sel.fingerprint)}>Stop</Button>
             </div>
             <p class="label">Place it in System Settings, Displays.</p>
-          {:else if me?.kind === "mac" && sel.kind === "ipad" && !sel.web && sel.rtt != null}
+          {:else if me?.kind === "mac" && ["ipad", "android"].includes(sel.kind) && !sel.web && sel.rtt != null}
             <p class="label">To use it as an extra screen, open mDesk on {sel.name} and tap Extra screen.</p>
           {/if}
           <div class="setting">

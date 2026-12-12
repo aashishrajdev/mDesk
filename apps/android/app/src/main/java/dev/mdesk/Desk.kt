@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.OpenableColumns
 import android.provider.Settings
+import androidx.compose.ui.unit.IntSize
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -61,6 +62,12 @@ data class State(
     val showing: String? = null,
     /** Computers whose system doesn't let mDesk click and type yet. */
     val blocked: Set<String> = emptySet(),
+    /** The computer that this device is an extra screen for. */
+    val extending: String? = null,
+    /** How many pixels its picture has. Null until there is one. */
+    val picture: IntSize? = null,
+    /** Why there is none. */
+    val refused: String? = null,
 )
 
 /** What the app knows about the other devices. Lives as long as the process, like the core. */
@@ -78,6 +85,20 @@ object Desk {
     fun say(error: String?) = state.update { it.copy(error = error) }
 
     fun showing(to: String?) = state.update { it.copy(showing = to) }
+
+    fun extending(to: String?) = state.update { it.copy(extending = to, refused = null) }
+
+    fun picture(size: IntSize?) = state.update { it.copy(picture = size) }
+
+    fun refused(why: String?) = state.update { it.copy(refused = why) }
+
+    /** Asks a computer for an extra screen of this many pixels. Again for a key picture, null to stop. */
+    suspend fun extend(device: Device, size: IntSize?) {
+        // Not connected: it has none by now, and gets asked again.
+        val _ = runCatching { Core.ask("extend", "fingerprint" to device.fingerprint, "width" to (size?.width ?: 0), "height" to (size?.height ?: 0)) }
+    }
+
+    fun stopExtra(device: Device) = scope.launch { extend(device, null) }
 
     private fun settings() = context.getSharedPreferences("devices", Context.MODE_PRIVATE)
 
@@ -144,6 +165,7 @@ object Desk {
                 } else Unit
                 "input" -> return@launch TouchService.instance?.mouse?.on(e.optJSONObject("input").takeIf { known(fingerprint)?.touch == true }) ?: Unit
                 "blocked" -> return@launch blocked(fingerprint)
+                "noScreen" -> return@launch if (state.value.extending == fingerprint) refused(e.getString("why")) else Unit
                 "outdated" -> outdated += fingerprint
                 "connected" -> {
                     outdated -= fingerprint
@@ -151,7 +173,10 @@ object Desk {
                     NoticeService.instance?.sendAll(fingerprint)
                     place(fingerprint)
                 }
-                "unpaired" -> settings().edit().apply { for (what in listOf("clipboard", "notices", "touch")) remove("$what:$fingerprint") }.apply()
+                "unpaired" -> {
+                    settings().edit().apply { for (what in listOf("clipboard", "notices", "touch")) remove("$what:$fingerprint") }.apply()
+                    if (state.value.extending == fingerprint) extending(null)
+                }
                 "paired" -> state.update { it.copy(paired = fingerprint) }
             }
             refresh()
@@ -218,6 +243,7 @@ object Desk {
         val same = act?.keys()?.next()?.takeIf { last?.has(it) == true }
         when (same) {
             "text" -> last!!.put("text", last.getString("text") + act.getString("text"))
+            "at" -> last!!.put("at", act.getJSONArray("at"))
             "move", "scroll" -> {
                 val (sum, more) = last!!.getJSONArray(same) to act.getJSONArray(same)
                 if (same == "move") for (i in 0..1) sum.put(i, sum.getDouble(i) + more.getDouble(i))

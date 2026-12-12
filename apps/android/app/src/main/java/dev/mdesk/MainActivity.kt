@@ -18,6 +18,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -165,6 +167,7 @@ private fun App(blocked: Boolean) = CompositionLocalProvider(LocalColors provide
             else -> tab = Tab.Desk
         }
     }
+    paired.find { it.fingerprint == state.extending }?.let { return@CompositionLocalProvider Extra(it, state) }
     Column(Modifier.fillMaxSize().background(c.bg).safeDrawingPadding().imePadding()) {
         Header(device, paired) { chosen = it }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -277,6 +280,21 @@ private fun Overview(device: Device, state: State, blocked: Boolean, pair: () ->
     }
     val allowed = TouchService.instance != null
     Flow(device.name, phone) {
+        // shortcut: Windows and Linux can't add a screen yet: Task 33.
+        if (device.kind == "mac") {
+            Row(
+                Modifier.fillMaxWidth().clickable(linked, role = Role.Button) { Desk.extending(device.fingerprint) }.heightIn(min = 64.dp).padding(16.dp, 10.dp),
+                Arrangement.spacedBy(12.dp),
+                Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Label("Extra screen")
+                    Label("Drag windows over from ${device.name}, and touch them here", color = c.muted, size = 14.sp)
+                }
+                Readout("Open", color = if (linked) c.accent else c.muted)
+            }
+            Line()
+        }
         Switch("Copied text", "Ready to paste here by itself", device.clipboard) { Desk.switch(device, "clipboard", it) }
         Line()
         Switch(

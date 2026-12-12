@@ -49,15 +49,15 @@ import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
 
-private fun act(what: String, value: Any) = JSONObject().put(what, value)
+fun act(what: String, value: Any) = JSONObject().put(what, value)
 
-private const val SLOP = 8f // a finger is never quite still
+const val SLOP = 8f // a finger is never quite still
 private const val TAP = 300L // ms
 private const val CTRL = 29
 private const val ALT = 56
 private const val META = 125
-private const val BACKSPACE = 14
-private const val ENTER = 28
+const val BACKSPACE = 14
+const val ENTER = 28
 
 /** This phone as a trackpad and keyboard for a computer. */
 @Composable
@@ -170,7 +170,7 @@ private fun Key(name: String, on: Boolean, sticky: Boolean, modifier: Modifier, 
 /** Screen keyboards report no keys, only that the text changed. So this compares it with what it was. The
     invisible character in front makes Backspace do something when nothing is left. */
 @Composable
-private fun Typing(focused: (Boolean) -> Unit, enter: () -> Unit, backspace: () -> Unit, text: (String) -> Boolean) {
+fun Typing(focused: (Boolean) -> Unit, enter: () -> Unit, backspace: () -> Unit, modifier: Modifier = Modifier, text: (String) -> Boolean) {
     val c = LocalColors.current
     val front = "​"
     val blank = TextFieldValue(front, TextRange(1))
@@ -193,7 +193,7 @@ private fun Typing(focused: (Boolean) -> Unit, enter: () -> Unit, backspace: () 
                 else -> (front + added).let { TextFieldValue(it, TextRange(it.length)) }
             }
         },
-        Modifier.fillMaxWidth().onFocusChanged {
+        modifier.fillMaxWidth().onFocusChanged {
             focused(it.isFocused)
             if (!it.isFocused) value = blank
         }.semantics { contentDescription = hint },

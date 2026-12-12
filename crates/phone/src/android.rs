@@ -8,7 +8,7 @@ use std::{
 
 use jni::{
     JNIEnv, JavaVM,
-    objects::{GlobalRef, JByteArray, JClass, JString, JValue},
+    objects::{GlobalRef, JByteArray, JClass, JObject, JString, JValue},
     sys::{jboolean, jint, jlong, jstring},
 };
 use mdesk_core::Picture;
@@ -30,12 +30,18 @@ pub extern "system" fn Java_dev_mdesk_Core_start<'a>(
         let name: String = env.get_string(&name)?.into();
         let downloads: String = env.get_string(&downloads)?.into();
         let (vm, class) = (env.get_java_vm()?, env.new_global_ref(&class)?);
+        let (screen_vm, screen_class) = (env.get_java_vm()?, class.clone());
         let tell = move |event: &Value| {
             if let Err(e) = tell(&vm, &class, event) {
                 eprintln!("the app did not hear an event: {e}");
             }
         };
-        crate::start(Path::new(&dir), name, downloads.into(), Arc::new(tell), |_| {})
+        let show = move |picture: Option<&Picture>| {
+            if let Err(e) = show(&screen_vm, &screen_class, picture) {
+                eprintln!("the app did not get a picture: {e}");
+            }
+        };
+        crate::start(Path::new(&dir), name, downloads.into(), Arc::new(tell), show)
     };
     if let Err(e) = start() {
         throw(&mut env, &*e);
@@ -115,17 +121,37 @@ fn throw(env: &mut JNIEnv, e: &dyn Error) {
 }
 
 fn tell(vm: &JavaVM, class: &GlobalRef, event: &Value) -> jni::errors::Result<()> {
+    with_app(vm, class, |env, class| {
+        let json = env.new_string(event.to_string())?;
+        env.call_static_method(class, "onEvent", "(Ljava/lang/String;)V", &[JValue::Object(&json)]).map(drop)
+    })
+}
+
+/// None when the computer's extra screen is gone.
+fn show(vm: &JavaVM, class: &GlobalRef, picture: Option<&Picture>) -> jni::errors::Result<()> {
+    with_app(vm, class, |env, class| {
+        let data = picture.map_or(Ok(JObject::null()), |p| env.byte_array_from_slice(&p.data).map(JObject::from))?;
+        let (width, height, key) = picture.map_or((0, 0, false), |p| (p.width, p.height, p.key));
+        let args = [JValue::Object(&data), JValue::Int(width.into()), JValue::Int(height.into()), JValue::Bool(key.into())];
+        env.call_static_method(class, "onPicture", "([BIIZ)V", &args).map(drop)
+    })
+}
+
+/// Calls Kotlin. Its exceptions end here.
+fn with_app(
+    vm: &JavaVM,
+    class: &GlobalRef,
+    call: impl FnOnce(&mut JNIEnv, &JClass) -> jni::errors::Result<()>,
+) -> jni::errors::Result<()> {
     // Stays attached: only the runtime's two threads and the one for the mouse get here.
     let mut env = vm.attach_current_thread_permanently()?;
     env.with_local_frame(4, |env| {
-        let json = env.new_string(event.to_string())?;
-        let class = <&JClass>::from(class.as_obj());
-        let told = env.call_static_method(class, "onEvent", "(Ljava/lang/String;)V", &[JValue::Object(&json)]);
-        if told.is_err() && env.exception_check()? {
+        let called = call(env, <&JClass>::from(class.as_obj()));
+        if called.is_err() && env.exception_check()? {
             env.exception_describe()?;
             env.exception_clear()?;
         }
-        told.map(drop)
+        called
     })
 }
 

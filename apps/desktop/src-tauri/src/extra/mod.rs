@@ -76,13 +76,20 @@ fn tell(node: &Node, device: &str, why: String) {
 /// Returns false for events that others want, too.
 pub fn on_event(app: &AppHandle, node: &Node, e: &Event) -> bool {
     let extras = app.state::<Extras>();
+    // Another computer has screens of its own.
+    let handheld = |from: &String| node.peers().iter().any(|p| p.fingerprint == *from && p.kind.is_handheld());
     match e {
         Event::Message { from, message: Message::Extend(size) } => {
-            // Another computer has screens of its own.
-            if node.peers().iter().any(|p| p.fingerprint == *from && p.kind.is_handheld()) {
+            if handheld(from) {
                 let _ = extras.jobs.send((from.clone(), *size));
             }
             true
+        }
+        Event::Connected(from) => {
+            if handheld(from) {
+                thread::spawn(system::warm);
+            }
+            false
         }
         Event::Disconnected(from) | Event::Unpaired(from) => {
             let _ = extras.jobs.send((from.clone(), None));

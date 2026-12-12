@@ -82,6 +82,7 @@ The [Android app](#get-mdesk) pairs by scanning a code, and stays linked while i
   off and still share it.
 - **Photos, files and copied text** go both ways. **Share** in any app sends to the computer.
 - **The phone is a trackpad and keyboard** for the computer.
+- **The phone or tablet is an extra touch screen for a Mac,** the same way as [an iPad](#your-iphone-and-ipad).
 
 ### Your iPhone and iPad
 
@@ -276,7 +277,8 @@ The look is described in [docs/design.md](docs/design.md).
 | Its share button and its screen on the computer | Planned |
 | Texts and calls on the computer | Planned |
 | The iPad as an extra touch screen for a Mac | Built, tested in the simulator only |
-| The same with iPhone, Android, Windows and Linux | **Next** |
+| The same on an Android phone or tablet | Built, not tried on a phone yet |
+| The same with iPhone, Windows and Linux | **Next** |
 | Sound, camera and microphone between devices | Planned |
 
 The full plan is in [tasks/plan.md](tasks/plan.md), and the details of every step in [tasks/todo.md](tasks/todo.md).

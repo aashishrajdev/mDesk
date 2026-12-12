@@ -577,11 +577,11 @@ device decodes it in hardware and sends touches back as places on that screen. I
 
 **Acceptance criteria:**
 - [ ] The Mac's screen shows up on the iPad within 1 s, at 60 pictures a second and ≤ 100 ms behind on Wi-Fi 5
-      *(In the simulator on the same Mac: 58 pictures a second, 13 ms from the encoder to the app. It shows up after
-      about 1 s, and after 2 to 6 s the first time that mDesk does it. Not measured on a real iPad over Wi-Fi.)*
+      *(In the simulator on the same Mac: 58 pictures a second, 13 ms from the encoder to the app, and it shows up after
+      about 1 s. Not measured on a real iPad over Wi-Fi.)*
 - [x] A tap clicks where the finger is, a drag drags, two fingers scroll, a long press right-clicks *(In the simulator:
       the Mac hears the right places. Not tried with a real pointer.)*
-- [ ] The same on an iPhone and on Android, and from Windows and Linux
+- [ ] The same on an iPhone and on Android, and from Windows and Linux *(Android: built, not tried on a phone yet)*
 - [x] The computer shows that its screen is being watched, and one click stops it
 
 **Verification:** core test for the stream; a measured delay; manual on real devices.
