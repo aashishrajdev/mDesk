@@ -438,6 +438,24 @@ computer shows it in the phone panel.
 **Files:** `apps/android/app/src/main/java/dev/mdesk/ControlService.kt`, `apps/desktop/src/lib/PhoneScreen.svelte`
 **Scope:** M
 
+### Task 31: The computer's pointer and keyboard on the phone
+**Description:** A phone gets a side on the desk, like a computer. Push the pointer past that edge and it
+shows up on the phone, with the keyboard. The AccessibilityService draws the pointer, and turns clicks, drags
+and the wheel into touches.
+
+**Acceptance criteria:**
+- [x] Click, double click, drag, scroll and type land where they should *(real phone, driven by a test program)*
+- [x] The pointer goes over from the Mac and comes back *(real Mac and phone)*
+- [x] It still works after mDesk restarts on the computer *(core test; not tried by hand)*
+- [ ] The same from Windows and Linux
+- [ ] Right click and `Esc` go back, the middle button goes home, `Alt` + `Tab` shows the recent apps
+
+**Left out:** letters outside a US keyboard, and most shortcuts on phones older than Android 13.
+**Verification:** core test for the restart; manual on the phone.
+**Dependencies:** 14, 24
+**Files:** `apps/android/app/src/main/java/dev/mdesk/Mouse.kt`, `apps/desktop/src-tauri/src/sharing.rs`
+**Scope:** M
+
 ### Task 25: Adaptive quality, and stop when hidden
 **Description:** Lower the bitrate when the link is busy and drop stale frames instead of queuing
 them. Stop capturing when the panel is hidden or minimized.

@@ -149,6 +149,7 @@ passed yet.
 - [ ] Task 22: Decode test: WebCodecs H.264 in all three webviews (works on macOS)
 - [x] Task 23: Stream the phone screen (MediaProjection and hardware H.264)
 - [x] Task 24: Control the phone from the computer
+- [x] Task 31: The computer's pointer and keyboard on the phone (tried with a Mac so far)
 - [ ] Task 25: Adaptive quality, and stop when the window is hidden
 
 ### Checkpoint F: The phone's screen is usable from the computer
