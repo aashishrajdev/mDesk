@@ -5,11 +5,12 @@
 //!   `handler` for each event. The handler returns true to swallow the event here (control is on
 //!   another device). It must not block, and must not drop its own `Capture`. Dropping the
 //!   `Capture` stops capturing.
+//!   On Wayland events only come after the pointer pushes against an outer screen edge, and until
+//!   the handler returns false.
 //! - `Injector::default()` and `inject(&mut self, InputEvent)` replay events. Dropping an
 //!   `Injector` releases every key and button it still holds.
 //! - `permissions()` lists what the OS requires; `request_permission()` asks for the first one
 //!   that is missing.
-#![cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))] // until Tasks 12-13 add Linux
 
 use serde::Serialize;
 use std::sync::{Mutex, PoisonError};
@@ -25,29 +26,14 @@ mod windows;
 #[cfg(windows)]
 use self::windows as backend;
 
-#[cfg(not(any(target_os = "macos", windows)))]
-mod backend {
-    use super::{InputEvent, Permission};
-
-    pub struct Capture;
-
-    pub fn start(_: impl FnMut(InputEvent) -> bool + Send + 'static) -> Result<Capture, String> {
-        Err("Sharing the mouse and keyboard isn't supported on this OS yet".into())
-    }
-
-    #[derive(Default)]
-    pub struct Injector {}
-
-    impl Injector {
-        pub fn inject(&mut self, _: InputEvent) {}
-    }
-
-    pub fn permissions() -> Vec<Permission> {
-        Vec::new()
-    }
-
-    pub fn request_permission() {}
-}
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+mod linux_wayland;
+#[cfg(target_os = "linux")]
+mod linux_x11;
+#[cfg(target_os = "linux")]
+use linux as backend;
 
 /// One input event. Positions are global desktop points, origin at the top left.
 #[derive(Clone, Copy, Debug, PartialEq)]

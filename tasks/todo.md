@@ -147,7 +147,7 @@ sent back. There is an on/off switch for each device.
 **Acceptance criteria:**
 - [ ] Text and a screenshot copied on the Mac paste on Windows within 300 ms
 - [x] No echo loop between 3 devices *(core test; the app's own guard is tested against the real clipboard in CI)*
-- [ ] With sync switched off, nothing is sent
+- [ ] With sync switched off, nothing is sent *(built; check between two devices)*
 
 **Verification:** core tests for the loop guard. Manual: Mac ↔ Windows ↔ Linux.
 **Dependencies:** 7
@@ -162,8 +162,8 @@ device tile.
 
 **Acceptance criteria:**
 - [ ] 10,000 small files arrive complete and match their hashes. Time is recorded against Task 3.
-- [x] A file name like `../../x` can't write outside the target folder *(core; no send button yet)*
-- [ ] A full disk or a cancel leaves no half-written files
+- [x] A file name like `../../x` can't write outside the target folder *(core test)*
+- [ ] A full disk or a cancel leaves no half-written files *(cancel: core test; full disk not checked)*
 
 **Verification:** core tests: path traversal, hash mismatch, cancel. Manual: the 1 GB file and the
 10,000 files from Task 3.
@@ -210,7 +210,7 @@ behind the same trait as Task 10.
 **Description:** Capture with XInput2 and inject with XTest, behind the same trait.
 
 **Acceptance criteria:**
-- [ ] The same test mode works on an X11 session
+- [ ] The same test mode works on an X11 session *(built; compiles for Linux, not run yet)*
 
 **Verification:** Manual on Linux X11.
 **Dependencies:** 10
@@ -222,8 +222,8 @@ behind the same trait as Task 10.
 (`ashpd`, `reis`) for injection. Show a clear message on desktops that lack the portal.
 
 **Acceptance criteria:**
-- [ ] The same test mode works on GNOME 45+ or KDE Plasma 6.1+ under Wayland
-- [ ] Older desktops show "Wayland input needs GNOME 45+ / Plasma 6.1+, or log in with X11"
+- [ ] The same test mode works on GNOME 45+ or KDE Plasma 6.1+ under Wayland *(built; the protocol is tested against a fake desktop, not a real one)*
+- [ ] Older desktops show "Wayland input needs GNOME 45+ / Plasma 6.1+, or log in with X11" *(built)*
 
 **Verification:** Manual on your Linux machine (open question 1).
 **Dependencies:** 10
@@ -242,6 +242,7 @@ an edge, input goes to that device:
       plan.md target.
 - [ ] If the link drops while a key is held, every key and button on the remote is released
 - [ ] A file transfer running at the same time doesn't make the pointer stutter
+- [ ] A held key repeats on the other computer, also when it is controlled from Linux (which reports no repeats)
 
 **Verification:** core tests for ordering and stuck-key release. Manual: send a 1 GB file while
 moving the mouse.

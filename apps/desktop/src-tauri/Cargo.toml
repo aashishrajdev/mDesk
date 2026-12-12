@@ -27,6 +27,15 @@ tauri-plugin-dialog = "2"
 core-foundation = "0.10"
 core-graphics = { version = "0.25", features = ["highsierra"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# remote_desktop does not compile without screencast.
+ashpd = { version = "0.14", features = ["input_capture", "remote_desktop", "screencast"] }
+futures-util = { version = "0.3", default-features = false }
+reis = { version = "0.7", features = ["tokio"] }
+rustix = { version = "1", features = ["time"] }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+x11rb = { version = "0.13.2", features = ["xinput", "xtest"] }
+
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
     "Win32_System_StationsAndDesktops",
