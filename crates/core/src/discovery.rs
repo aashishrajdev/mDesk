@@ -138,7 +138,7 @@ mod tests {
             }
         });
         let d = found.await.expect("B not seen within 3 s");
-        assert_eq!((d.name.as_str(), d.kind, d.version, d.addr.port()), ("B", DeviceKind::this(), 1, 40002));
+        assert_eq!((d.name.as_str(), d.kind, d.version, d.addr.port()), ("B", DeviceKind::this(), crate::PROTOCOL_VERSION, 40002));
 
         b.shutdown().await;
         let gone = timeout(Duration::from_secs(10), async {

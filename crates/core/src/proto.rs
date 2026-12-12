@@ -4,10 +4,10 @@
 use quinn::{RecvStream, SendStream};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::{Clip, Error, Result};
+use crate::{Clip, Error, Result, Screen, Side};
 
 /// Bump on any incompatible wire change. Peers on another version get `Error::VersionMismatch`.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// Caps what a peer can make us allocate for one frame.
 const MAX_FRAME: usize = 16 << 20;
@@ -58,6 +58,10 @@ pub enum Message {
     Unpair,
     /// Clipboard content, up to `MAX_CLIP`.
     Clipboard(Clip),
+    /// Where the sender now sits, seen from the receiver. None stops sharing mouse and keyboard.
+    Side(Option<Side>),
+    /// The size of the sender's desktop.
+    Screen(Screen),
 }
 
 pub(crate) async fn write<T: Serialize>(send: &mut SendStream, msg: &T) -> Result<()> {

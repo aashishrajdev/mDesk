@@ -5,7 +5,7 @@ use std::{
     collections::{HashMap, VecDeque},
     net::{Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard, atomic::AtomicU64, mpsc},
     time::{Duration, Instant},
 };
 
@@ -14,6 +14,7 @@ use quinn::{
     crypto::rustls::HandshakeData,
 };
 use tokio::{
+    runtime::Handle,
     sync::{
         Notify,
         mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
@@ -22,7 +23,7 @@ use tokio::{
 };
 
 use crate::{
-    Error, MAX_CLIP, NearbyDevice, Result,
+    Error, Input, MAX_CLIP, NearbyDevice, Result,
     discovery::Discovery,
     identity::{ALPN_PAIR, ALPN_SESSION, Allow, Identity, peer_fingerprint},
     pairing,
@@ -71,13 +72,13 @@ struct Inner {
     discovery: Option<Discovery>,
     state: Arc<Mutex<State>>,
     events: UnboundedSender<Event>,
+    runtime: Handle,
 }
 
 pub(crate) struct State {
     store: Store,
     pairing: pairing::Host,
     nearby: HashMap<String, NearbyDevice>,
-    links: HashMap<String, Link>,
     /// Running dial loops, by peer fingerprint. Removing an entry stops its loop.
     dialers: HashMap<String, Arc<Notify>>,
     /// Hashes of the clipboard items peers sent us since our own last copy, newest first: never
@@ -87,11 +88,16 @@ pub(crate) struct State {
     pub(crate) downloads: Option<PathBuf>,
     /// Running file transfers, by id. Notifying one cancels it.
     pub(crate) transfers: HashMap<u64, Arc<Notify>>,
+    /// Where the input of controlling devices goes; `None` refuses it.
+    pub(crate) inputs: Option<mpsc::Sender<Input>>,
+    pub(crate) links: HashMap<String, Link>,
 }
 
-struct Link {
-    conn: Connection,
+pub(crate) struct Link {
+    pub(crate) conn: Connection,
     control: Arc<tokio::sync::Mutex<SendStream>>,
+    /// Numbers the pointer positions we send.
+    pub(crate) seq: Arc<AtomicU64>,
 }
 
 impl Node {
@@ -109,6 +115,7 @@ impl Node {
             clips_in: VecDeque::new(),
             downloads: None,
             transfers: HashMap::new(),
+            inputs: None,
         }));
         // Unknown certificates get past TLS only while we show a pairing code, and even then
         // `accept` lets them into pairing only.
@@ -127,7 +134,8 @@ impl Node {
         let discovery = (!cfg!(test)).then(|| Discovery::start(name, &id.fingerprint, port, found_tx).ok()).flatten();
 
         let (events, rx) = unbounded_channel();
-        let node = Self(Arc::new(Inner { id, name: name.to_owned(), endpoint, discovery, state, events }));
+        let runtime = Handle::current();
+        let node = Self(Arc::new(Inner { id, name: name.to_owned(), endpoint, discovery, state, events, runtime }));
         let n = node.clone();
         tokio::spawn(async move {
             while let Some(e) = found_rx.recv().await {
@@ -231,6 +239,7 @@ impl Node {
                 // A copy made here, so what arrived before it can no longer come back as an echo.
                 s.clips_in.clear();
             }
+            Message::Side(_) | Message::Screen(_) => {}
         }
         self.write_control(fingerprint, message).await
     }
@@ -255,6 +264,10 @@ impl Node {
 
     pub(crate) fn state(&self) -> MutexGuard<'_, State> {
         self.0.state.lock().unwrap()
+    }
+
+    pub(crate) fn runtime(&self) -> &Handle {
+        &self.0.runtime
     }
 
     pub(crate) fn emit(&self, event: Event) {
@@ -385,7 +398,7 @@ impl Node {
             // Only a hint for the next dial; the old address is still a fine fallback.
             let _ = s.store.upsert(Peer { addr: conn.remote_address(), ..peer });
         }
-        let link = Link { conn: conn.clone(), control: Arc::new(send.into()) };
+        let link = Link { conn: conn.clone(), control: Arc::new(send.into()), seq: Arc::default() };
         let old = s.links.insert(fp.clone(), link);
         drop(s);
         // Newest wins: a fresh dial after a network drop replaces the stalled connection.
@@ -393,7 +406,8 @@ impl Node {
             Some(old) => old.conn.close(0u32.into(), b"replaced"),
             None => self.emit(Event::Connected(fp.clone())),
         }
-        // Every other stream the peer opens carries one file.
+        tokio::spawn(self.clone().receive_input(fp.clone(), conn.clone()));
+        // Every other stream that goes both ways carries one file.
         let (node, files, peer) = (self.clone(), conn.clone(), fp.clone());
         tokio::spawn(async move {
             while let Ok(streams) = files.accept_bi().await {
@@ -417,6 +431,9 @@ impl Node {
                         s.clips_in.truncate(16);
                         drop(s);
                         node.emit(Event::Message { from: fp.clone(), message: Message::Clipboard(clip) });
+                    }
+                    Ok(message @ (Message::Side(_) | Message::Screen(_))) => {
+                        node.emit(Event::Message { from: fp.clone(), message });
                     }
                     _ => break,
                 }
@@ -487,6 +504,8 @@ fn transport(keep_alive: bool) -> Arc<TransportConfig> {
     t.initial_rtt(Duration::from_millis(100));
     // Only the dialer pings, so an idle link costs one packet each way per 15 s.
     t.keep_alive_interval(keep_alive.then_some(KEEP_ALIVE));
+    // Room for a few pointer positions. On a busy link old ones are dropped, not queued up.
+    t.datagram_send_buffer_size(256);
     Arc::new(t)
 }
 

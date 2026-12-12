@@ -1,16 +1,20 @@
 //! Shared logic for every mDesk device: discovery, pairing, session, protocol, files.
 
 mod clipboard;
+mod desk;
 mod discovery;
 mod files;
 mod identity;
+mod input;
 mod pairing;
 mod proto;
 mod session;
 mod store;
 
 pub use clipboard::{Clip, MAX_CLIP};
+pub use desk::{Desk, Neighbour, Remote, Screen, Side, Verdict};
 pub use discovery::NearbyDevice;
+pub use input::{Button, Control, Held, Input, InputEvent};
 pub use proto::{DeviceKind, Message, PROTOCOL_VERSION};
 pub use session::{DEFAULT_PORT, Event, Node};
 pub use store::Peer;
