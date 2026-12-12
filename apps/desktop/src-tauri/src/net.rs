@@ -1,6 +1,9 @@
 //! Runs the mDesk core node for the app and exposes it to the frontend.
 
-use std::net::{IpAddr, SocketAddr, UdpSocket};
+use std::{
+    net::{IpAddr, SocketAddr, UdpSocket},
+    sync::Arc,
+};
 
 use mdesk_core::{DEFAULT_PORT, Error, Event, Message, Node, PROTOCOL_VERSION};
 use serde_json::{Value, json};
@@ -10,7 +13,10 @@ use crate::{
     clipboard::Clipboard,
     sharing::{self, Sharing},
     transfers::Transfers,
+    web::{self, Web},
 };
+
+pub const KIND: &str = if cfg!(target_os = "macos") { "mac" } else if cfg!(windows) { "windows" } else { "linux" };
 
 pub struct Net {
     /// Or why it could not start, say another mDesk already holds the port.
@@ -39,6 +45,7 @@ pub fn start(app: &AppHandle) {
                 Err(e) => eprintln!("files can't be received: {e}"),
             }
             sharing::start(app, &node);
+            web::start(app, &node, &name);
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 while let Some(e) = events.recv().await {
@@ -122,24 +129,23 @@ fn computer_name() -> String {
     name.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()).unwrap_or_else(|| "Computer".into())
 }
 
+/// Connecting a UDP socket sends nothing: it only asks the OS which local address faces the LAN.
+pub fn lan_ip() -> Option<IpAddr> {
+    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("192.0.2.1:9").ok()?;
+    Some(socket.local_addr().ok()?.ip())
+}
+
 /// This device: what the other device needs to pair with it by hand.
 #[tauri::command]
 pub fn device_info(net: State<Net>) -> Result<Value, String> {
     let node = net.node()?;
-    // Connecting a UDP socket sends nothing: it only asks the OS which local address faces the LAN.
-    let ip = UdpSocket::bind("0.0.0.0:0")
-        .and_then(|s| {
-            s.connect("192.0.2.1:9")?;
-            s.local_addr()
-        })
-        .ok();
-    let kind = if cfg!(target_os = "macos") { "mac" } else if cfg!(windows) { "windows" } else { "linux" };
     Ok(json!({
         "name": net.name,
-        "kind": kind,
+        "kind": KIND,
         "fingerprint": node.fingerprint(),
         "version": PROTOCOL_VERSION,
-        "addr": ip.map(|a| SocketAddr::new(a.ip(), node.port())),
+        "addr": lan_ip().map(|ip| SocketAddr::new(ip, node.port())),
     }))
 }
 
@@ -150,7 +156,7 @@ pub fn devices(app: AppHandle, net: State<Net>, transfers: State<Transfers>) -> 
     let node = net.node()?;
     let clipboard = app.try_state::<Clipboard>();
     let sharing = app.try_state::<Sharing>();
-    let peers: Vec<Value> = node
+    let mut peers: Vec<Value> = node
         .peers()
         .into_iter()
         .map(|p| {
@@ -162,6 +168,7 @@ pub fn devices(app: AppHandle, net: State<Net>, transfers: State<Transfers>) -> 
             })
         })
         .collect();
+    peers.extend(app.try_state::<Arc<Web>>().iter().flat_map(|web| web.json()));
     let mut nearby = node.nearby();
     // A stable order, so tiles don't jump around between polls.
     nearby.sort_by(|a, b| (&a.name, &a.fingerprint).cmp(&(&b.name, &b.fingerprint)));
@@ -173,14 +180,21 @@ pub fn devices(app: AppHandle, net: State<Net>, transfers: State<Transfers>) -> 
     Ok(json!({ "peers": peers, "nearby": nearby, "transfers": transfers.json(), "inputError": input_error }))
 }
 
-/// Shows a new 6-digit code for the other device to type.
+/// Shows a new 6-digit code for the other device to type. `web` is the page for phones, or why it
+/// can't be opened.
 #[tauri::command]
-pub fn open_pairing(net: State<Net>) -> Result<String, String> {
-    net.node().map(Node::open_pairing)
+pub fn open_pairing(app: AppHandle, net: State<Net>) -> Result<Value, String> {
+    let code = net.node()?.open_pairing();
+    let web = app.try_state::<Arc<Web>>().ok_or("Phones can't join right now.".to_owned());
+    let web = web.and_then(|web| web.show(&code)).unwrap_or_else(|e| json!({ "error": e }));
+    Ok(json!({ "code": code, "web": web }))
 }
 
 #[tauri::command]
-pub fn close_pairing(net: State<Net>) -> Result<(), String> {
+pub fn close_pairing(app: AppHandle, net: State<Net>) -> Result<(), String> {
+    if let Some(web) = app.try_state::<Arc<Web>>() {
+        web.hide();
+    }
     net.node().map(Node::close_pairing)
 }
 
@@ -202,7 +216,10 @@ pub async fn pair(net: State<'_, Net>, addr: String, code: String) -> Result<(),
 
 /// Forgets the peer here and, if it is connected, on its side too.
 #[tauri::command]
-pub async fn unpair(net: State<'_, Net>, fingerprint: String) -> Result<(), String> {
+pub async fn unpair(app: AppHandle, net: State<'_, Net>, fingerprint: String) -> Result<(), String> {
+    if let Some(web) = web::serving(&app, &fingerprint) {
+        return web.remove(&fingerprint);
+    }
     let node = net.node()?.clone();
     node.unpair(&fingerprint).await.map_err(|e| e.to_string())
 }

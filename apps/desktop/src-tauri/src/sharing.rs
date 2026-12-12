@@ -272,7 +272,7 @@ pub async fn set_side(app: AppHandle, fingerprint: String, side: Option<Side>) -
 /// The rectangle around all screens, in the units of `InputEvent` positions.
 /// shortcut: with screens of different sizes part of it is empty, and the edges there can't be
 /// reached; compare with each screen when someone has such a setup.
-fn desktop(app: &AppHandle) -> Option<Screen> {
+pub fn desktop(app: &AppHandle) -> Option<Screen> {
     // Physical pixels on Windows and X11. macOS and Wayland count in points.
     let points = cfg!(target_os = "macos") || std::env::var_os("WAYLAND_DISPLAY").is_some_and(|d| !d.is_empty());
     let around = app.available_monitors().ok()?.into_iter().map(|m| {
@@ -340,7 +340,7 @@ fn next_repeat(current: Option<(InputEvent, Instant)>, ev: InputEvent) -> Option
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 

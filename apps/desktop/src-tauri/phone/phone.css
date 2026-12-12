@@ -1,0 +1,336 @@
+
+/* The page for phones and tablets. Everything a thumb needs is at the bottom. */
+html {
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  box-sizing: border-box;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  overscroll-behavior: none;
+  font-size: 16px;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+[hidden] {
+  display: none !important;
+}
+h1,
+h2,
+p,
+ul {
+  margin: 0;
+  padding: 0;
+}
+.muted {
+  color: var(--muted);
+}
+.other {
+  fill: var(--accent);
+}
+
+header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+h1 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 17px;
+  font-weight: 600;
+}
+#link::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: var(--space-2);
+  border-radius: 50%;
+  background: var(--muted);
+}
+#link.on::before {
+  background: var(--ok);
+}
+
+button,
+.button,
+input,
+textarea {
+  box-sizing: border-box;
+  min-height: var(--target);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: inherit;
+  font: inherit;
+}
+button,
+.button {
+  display: grid;
+  place-items: center;
+  grid-auto-flow: column;
+  padding: 0 var(--space-3);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  text-decoration: none;
+  cursor: pointer;
+}
+button:active,
+.button:active {
+  background: var(--raise);
+}
+button:disabled {
+  color: var(--muted);
+}
+.primary,
+.primary:active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.quiet {
+  justify-self: start;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+input,
+textarea {
+  width: 100%;
+  background: var(--bg);
+  padding: var(--space-2) var(--space-3);
+}
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+ul:empty {
+  display: none;
+}
+.button:has(+ :focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.note {
+  background: var(--raise);
+  border-radius: var(--radius-s);
+  padding: var(--space-2) var(--space-3);
+  font-size: 14px;
+}
+
+#pair {
+  flex: 1;
+  overflow: auto;
+  display: grid;
+  align-content: center;
+  justify-content: center;
+  padding: var(--space-5) var(--space-4);
+}
+#pair form {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 340px;
+}
+#pair h2 {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+#code {
+  height: 64px;
+  font-size: 30px;
+  letter-spacing: 0.3em;
+  text-align: center;
+}
+
+#desk {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr); /* or the longer tab pushes the other off the screen */
+}
+#desk section {
+  min-width: 0;
+  min-height: 0;
+}
+#touch {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+#pad {
+  flex: 1;
+  min-height: 72px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: end;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background-color: var(--panel);
+  overflow: hidden;
+  text-align: center;
+  /* Every gesture is ours: no scrolling, zooming or text selection. */
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+#pad.on {
+  border-color: var(--accent);
+}
+#blocked {
+  margin: auto 0;
+}
+.clicks,
+.pair-of-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+.clicks button {
+  min-height: 52px;
+  touch-action: none;
+}
+.keys {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: var(--space-2);
+}
+.keys button {
+  padding: 0;
+  font-family: var(--mono);
+  font-size: 13px;
+}
+[aria-pressed="true"],
+[aria-current="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+#share {
+  overflow: auto;
+  display: grid;
+  align-content: start;
+  gap: var(--space-5);
+  padding: var(--space-4);
+}
+.block {
+  display: grid;
+  gap: var(--space-3);
+}
+.block h2 {
+  font-size: 15px;
+  font-weight: 600;
+}
+textarea {
+  resize: vertical;
+}
+#speed {
+  padding: 0;
+  accent-color: var(--accent);
+}
+li {
+  list-style: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--line);
+}
+li span:first-child {
+  overflow-wrap: anywhere;
+}
+li progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 4px;
+  accent-color: var(--accent);
+}
+
+nav {
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--line);
+}
+nav button {
+  background: none;
+}
+#badge {
+  margin-left: var(--space-2);
+  min-width: 20px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 12px;
+  line-height: 20px;
+}
+#toast {
+  position: fixed;
+  z-index: 1;
+  left: 50%;
+  bottom: calc(76px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 48px);
+  box-sizing: border-box;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius);
+  background: var(--text);
+  color: var(--bg);
+  font-size: 14px;
+}
+
+/* One tab at a time on a phone. Side by side on a tablet. */
+@media (max-width: 759px) {
+  #desk[data-tab="touch"] #share,
+  #desk[data-tab="share"] #touch {
+    display: none;
+  }
+  /* The screen keyboard leaves little room. */
+  body.typing nav,
+  body.typing #hint {
+    display: none;
+  }
+}
+@media (min-width: 760px) {
+  #desk {
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 38%);
+  }
+  #share {
+    border-left: 1px solid var(--line);
+  }
+  nav {
+    display: none;
+  }
+  #toast {
+    bottom: var(--space-5);
+  }
+}
+/* A phone on its side: keep room for the trackpad. */
+@media (min-width: 600px) and (max-height: 480px) {
+  .keys {
+    grid-template-columns: repeat(10, 1fr);
+    gap: var(--space-1);
+  }
+}

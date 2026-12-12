@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::net::Net;
+use crate::{net::Net, web};
 
 /// Files that start this soon after the last one ended count as the same batch. A sender's files
 /// arrive one by one, with small gaps.
@@ -134,12 +134,16 @@ impl Batches {
 /// Sends dropped files to a device. Async, because the core needs the async runtime to start them.
 #[tauri::command]
 pub async fn send_files(
+    app: AppHandle,
     net: State<'_, Net>,
     transfers: State<'_, Transfers>,
     fingerprint: String,
     paths: Vec<PathBuf>,
 ) -> Result<(), String> {
-    transfers.send(&net, &fingerprint, paths)
+    match web::serving(&app, &fingerprint) {
+        Some(web) => web.offer(&fingerprint, paths),
+        None => transfers.send(&net, &fingerprint, paths),
+    }
 }
 
 /// Asks which files to send, for anyone who can't or won't drag them.
@@ -155,12 +159,13 @@ pub async fn pick_files(
     let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_pick_files()).await;
     let Some(files) = picked.map_err(|e| e.to_string())? else { return Ok(()) };
     let paths = files.into_iter().filter_map(|f| f.into_path().ok()).collect();
-    transfers.send(&net, &fingerprint, paths)
+    send_files(app, net, transfers, fingerprint, paths).await
 }
 
 /// Cancels what is running with a device and clears what is finished.
 #[tauri::command]
 pub async fn stop_transfers(
+    app: AppHandle,
     net: State<'_, Net>,
     transfers: State<'_, Transfers>,
     fingerprint: String,
@@ -170,6 +175,9 @@ pub async fn stop_transfers(
         b.batches.retain(|t| t.peer != fingerprint || t.ended < t.files);
         b.running.iter().filter(|(_, r)| r.peer == fingerprint).map(|(id, _)| *id).collect()
     };
+    if let Some(web) = web::serving(&app, &fingerprint) {
+        web.clear_offers(&fingerprint);
+    }
     let node = net.node()?;
     ids.into_iter().for_each(|id| node.cancel_transfer(id));
     Ok(())

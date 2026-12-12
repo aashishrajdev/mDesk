@@ -269,12 +269,16 @@ scanning a QR code in the **Pair a device** panel. Nothing to install: works on 
 
 **Acceptance criteria:**
 - [ ] An iPhone, an iPad and an Android phone open the page from the QR code and stay paired after a reload
-- [ ] Someone else on the same Wi-Fi can't read what is sent, or use the page without the code
-- [ ] Three wrong codes lock it for 60 seconds, like pairing between computers
-- [ ] The page works with one hand on a phone, and uses the space on a tablet
+      *(works in Chrome with a phone's and a tablet's size and touch; not tried on real ones)*
+- [x] Someone else on the same Wi-Fi can't read what is sent, or use the page without the code
+- [x] Three wrong codes lock it for 60 seconds, like pairing between computers
+- [x] The page works with one hand on a phone, and uses the space on a tablet
 
-**First step:** find out how Safari treats the computer's own certificate. The page can type on the
-computer, so it must not run unencrypted.
+**Still open:** whether Safari saves files and keeps its cookie with the computer's own certificate.
+**Left out:** moving the pointer on to a second computer from the phone, and letters outside a US keyboard
+when typing on Linux.
+**Files:** `apps/desktop/src-tauri/src/web.rs`, `apps/desktop/src-tauri/phone/`, `crates/core/src/{files,identity}.rs`,
+`apps/desktop/src/lib/Pair.svelte`
 **Verification:** tests for pairing and refusal; a browser test of the page; manual on real phones.
 **Dependencies:** 6, 9, 14
 **Scope:** L

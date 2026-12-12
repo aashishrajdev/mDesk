@@ -143,6 +143,54 @@ impl Node {
     }
 }
 
+/// A file that moves some other way than over a session, such as to a phone's browser. It is
+/// reported like any other. Dropped before its end, it counts as failed.
+pub struct Transfer {
+    node: Node,
+    id: u64,
+    cancel: Arc<Notify>,
+    tick: Box<dyn FnMut(u64) + Send>,
+    ended: bool,
+}
+
+impl Node {
+    pub fn transfer(&self, peer: &str, name: &str, incoming: bool, size: u64) -> Transfer {
+        let (id, cancel) = self.start_transfer();
+        let tick = Box::new(self.progress(id, peer, name, incoming, size));
+        Transfer { node: self.clone(), id, cancel, tick, ended: false }
+    }
+
+    /// A new file in the download folder.
+    pub async fn new_file(&self) -> Result<NewFile> {
+        let dir = self.state().downloads.clone().ok_or(Error::Protocol)?;
+        NewFile::create(&dir).await
+    }
+}
+
+impl Transfer {
+    pub fn progress(&mut self, done: u64) {
+        (self.tick)(done);
+    }
+
+    /// Waits until the user cancels it with `Node::cancel_transfer`.
+    pub fn cancelled(&self) -> impl Future<Output = ()> + Send + use<> {
+        let cancel = self.cancel.clone();
+        async move { cancel.notified().await }
+    }
+
+    pub fn end(&mut self, result: Result<PathBuf>) {
+        if !std::mem::replace(&mut self.ended, true) {
+            self.node.end_transfer(self.id, result);
+        }
+    }
+}
+
+impl Drop for Transfer {
+    fn drop(&mut self) {
+        self.end(Err(Error::PeerFailed));
+    }
+}
+
 /// Streams the offer, then `offer.size` bytes of `file` and their hash, and waits for `OK`.
 async fn upload(
     file: &mut File,
@@ -170,19 +218,15 @@ async fn upload(
     if answer == [OK] { Ok(()) } else { Err(Error::Protocol) }
 }
 
-/// Streams exactly `size` bytes into a temp file in `dir`, checks their hash, then renames the file
-/// to a free name based on `name`. On any error, or when dropped by a cancel, the temp file goes.
+/// Streams exactly `size` bytes into a new file in `dir`, and checks their hash before the file gets
+/// its name.
 async fn download(recv: &mut RecvStream, dir: &Path, name: &str, size: u64, tick: &mut impl FnMut(u64)) -> Result<PathBuf> {
-    tokio::fs::create_dir_all(dir).await?;
-    // The temp name is ours alone: the sender's name only ever reaches `free_name`.
-    let temp = Temp(dir.join(format!(".mdesk-{:016x}.part", rand::random::<u64>())));
-    // Opened in one step: an async open that a cancel drops can still create the file after `temp` is gone.
-    let mut file = File::from_std(fs::OpenOptions::new().write(true).create_new(true).open(&temp.0)?);
+    let mut file = NewFile::create(dir).await?;
     let (mut hasher, mut buf, mut done) = (blake3::Hasher::new(), vec![0; CHUNK], 0);
     while done < size {
         let n = recv.read(&mut buf[..chunk(size - done)]).await?.ok_or(Error::Protocol)?;
         hasher.update(&buf[..n]);
-        file.write_all(&buf[..n]).await?;
+        file.write(&buf[..n]).await?;
         done += n as u64;
         tick(done);
     }
@@ -195,15 +239,45 @@ async fn download(recv: &mut RecvStream, dir: &Path, name: &str, size: u64, tick
     if hasher.finalize() != hash {
         return Err(Error::HashMismatch);
     }
-    // Surfaces the last write's error, such as a full disk, before the file gets its name, and makes
-    // sure a power cut can't leave a "received" file short (~2 ms a file on macOS).
-    file.flush().await?;
-    file.sync_all().await?;
-    drop(file);
-    let _naming = NAMING.lock().unwrap();
-    let path = free_name(dir, name);
-    fs::rename(&temp.0, &path)?;
-    Ok(path)
+    file.finish(name).await
+}
+
+/// A file that is still being written, under a temp name. On any error, or when dropped by a
+/// cancel, it goes.
+pub struct NewFile {
+    // Closed before `temp` removes it: Windows can't remove an open file.
+    file: File,
+    temp: Temp,
+    dir: PathBuf,
+}
+
+impl NewFile {
+    async fn create(dir: &Path) -> Result<Self> {
+        tokio::fs::create_dir_all(dir).await?;
+        // The temp name is ours alone: the sender's name only ever reaches `free_name`.
+        let temp = Temp(dir.join(format!(".mdesk-{:016x}.part", rand::random::<u64>())));
+        // Opened in one step: an async open that a cancel drops can still create the file after `temp` is gone.
+        let file = File::from_std(fs::OpenOptions::new().write(true).create_new(true).open(&temp.0)?);
+        Ok(Self { file, temp, dir: dir.to_owned() })
+    }
+
+    pub async fn write(&mut self, bytes: &[u8]) -> Result<()> {
+        Ok(self.file.write_all(bytes).await?)
+    }
+
+    /// Renames it to a free name based on `name`, made safe.
+    pub async fn finish(self, name: &str) -> Result<PathBuf> {
+        let Self { mut file, temp, dir } = self;
+        // Surfaces the last write's error, such as a full disk, before the file gets its name, and makes
+        // sure a power cut can't leave a "received" file short (~2 ms a file on macOS).
+        file.flush().await?;
+        file.sync_all().await?;
+        drop(file);
+        let _naming = NAMING.lock().unwrap();
+        let path = free_name(&dir, &sanitize(name));
+        fs::rename(&temp.0, &path)?;
+        Ok(path)
+    }
 }
 
 fn chunk(left: u64) -> usize {
@@ -492,5 +566,23 @@ mod tests {
         assert_eq!(blake3::hash(&fs::read(&saved).unwrap()), blake3::hash(&fs::read(&path).unwrap()));
         eprintln!("200 MB in {took:.2?}: {:.0} MB/s", 200.0 / took.as_secs_f64());
         let _ = (fs::remove_dir_all(path.parent().unwrap()), fs::remove_dir_all(dir));
+    }
+
+    #[tokio::test]
+    async fn saves_a_file_that_comes_some_other_way() {
+        let (node, mut rx) = crate::test_util::node("A").await;
+        assert!(node.new_file().await.is_err(), "no folder yet");
+        let dir = test_dir();
+        node.set_download_dir(dir.clone());
+        let mut file = node.new_file().await.unwrap();
+        file.write(b"hello").await.unwrap();
+        let path = file.finish("../hi.txt").await.unwrap();
+        assert_eq!((path.parent(), fs::read(&path).unwrap()), (Some(&*dir), b"hello".to_vec()));
+        drop(node.new_file().await.unwrap());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1, "an unfinished file goes");
+
+        // A phone that leaves in the middle must not look busy forever.
+        drop(node.transfer("phone", "x", true, 9));
+        next(&mut rx, |e| matches!(e, Event::TransferEnded { result: Err(_), .. })).await;
     }
 }

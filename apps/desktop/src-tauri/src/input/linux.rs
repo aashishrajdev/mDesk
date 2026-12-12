@@ -1,6 +1,6 @@
 //! Linux: picks Wayland or X11, whichever the desktop runs on.
 
-use super::{InputEvent, Permission, Verdict, linux_wayland as wayland, linux_x11 as x11};
+use super::{InputEvent, KEY_SHIFT, Permission, Verdict, linux_wayland as wayland, linux_x11 as x11, us_key};
 
 /// Captures local input until dropped.
 pub type Capture = Box<dyn Send>;
@@ -30,6 +30,27 @@ impl Injector {
         match self {
             Self::Wayland(i) => i.inject(ev),
             Self::X11(i) => i.inject(ev),
+        }
+    }
+
+    pub fn position(&self) -> Option<(f64, f64)> {
+        match self {
+            Self::Wayland(_) => None,
+            Self::X11(i) => i.position(),
+        }
+    }
+
+    pub fn text(&mut self, text: &str) {
+        for (code, shift) in text.chars().filter_map(us_key) {
+            let mut key = |code, down| self.inject(InputEvent::Key { code, down });
+            if shift {
+                key(KEY_SHIFT, true);
+            }
+            key(code, true);
+            key(code, false);
+            if shift {
+                key(KEY_SHIFT, false);
+            }
         }
     }
 }

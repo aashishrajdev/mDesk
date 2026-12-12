@@ -1,6 +1,6 @@
 //! Windows: low-level hooks capture (and can swallow) local input; SendInput injects.
 
-use super::{Button, Held, InputEvent, Permission, Verdict};
+use super::{Button, Held, InputEvent, KEY_ENTER, Permission, Verdict};
 use std::cell::RefCell;
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
@@ -11,7 +11,7 @@ use windows::Win32::System::StationsAndDesktops::{
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
-    KEYEVENTF_SCANCODE, MOUSE_EVENT_FLAGS, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN,
+    KEYEVENTF_SCANCODE, KEYEVENTF_UNICODE, MOUSE_EVENT_FLAGS, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN,
     MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN,
     MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP,
     MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_PACKET,
@@ -260,6 +260,32 @@ impl Injector {
         self.held.update(ev);
         unsafe { SendInput(&to_inputs(ev), size_of::<INPUT>() as i32) };
     }
+
+    pub fn position(&self) -> Option<(f64, f64)> {
+        cursor_pos().map(|p| (p.x.into(), p.y.into()))
+    }
+
+    pub fn text(&mut self, text: &str) {
+        for line in text.split_inclusive('\n') {
+            let typed: Vec<INPUT> = line.trim_end_matches('\n').encode_utf16().flat_map(to_unicode).collect();
+            if !typed.is_empty() {
+                unsafe { SendInput(&typed, size_of::<INPUT>() as i32) };
+            }
+            if line.ends_with('\n') {
+                // As the key, because apps ignore a line break that is typed as text.
+                self.inject(InputEvent::Key { code: KEY_ENTER, down: true });
+                self.inject(InputEvent::Key { code: KEY_ENTER, down: false });
+            }
+        }
+    }
+}
+
+/// Types half or all of a character, without any key.
+fn to_unicode(unit: u16) -> [INPUT; 2] {
+    [KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP].map(|flags| {
+        let ki = KEYBDINPUT { wVk: VIRTUAL_KEY(0), wScan: unit, dwFlags: flags, time: 0, dwExtraInfo: MARK };
+        INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki } }
+    })
 }
 
 impl Drop for Injector {

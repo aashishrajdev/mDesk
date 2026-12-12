@@ -325,6 +325,12 @@ impl Injector {
         }
     }
 
+    pub fn position(&self) -> Option<(f64, f64)> {
+        let (conn, root) = self.target.as_ref()?;
+        let at = conn.query_pointer(*root).ok()?.reply().ok()?;
+        Some((at.root_x.into(), at.root_y.into()))
+    }
+
     fn send(&mut self, ev: InputEvent) -> Result<()> {
         let Some((conn, root)) = &self.target else { return Ok(()) };
         let fake = |kind, detail, x, y| conn.xtest_fake_input(kind, detail, CURRENT_TIME, *root, x, y, 0).map(drop);

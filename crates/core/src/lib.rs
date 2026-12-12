@@ -14,6 +14,8 @@ mod store;
 pub use clipboard::{Clip, MAX_CLIP};
 pub use desk::{Desk, Neighbour, Remote, Screen, Side, Verdict};
 pub use discovery::NearbyDevice;
+pub use files::{NewFile, Transfer};
+pub use identity::web_tls;
 pub use input::{Button, Control, Held, Input, InputEvent};
 pub use proto::{DeviceKind, Message, PROTOCOL_VERSION};
 pub use session::{DEFAULT_PORT, Event, Node};

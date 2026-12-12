@@ -185,9 +185,19 @@ impl Node {
         self.state().pairing.close();
     }
 
+    /// Spends the code we show on something that can't pair over QUIC, such as a phone's browser.
+    /// Wrong codes count towards the same lock.
+    pub fn use_code(&self, code: &str) -> Result<()> {
+        let pairing = &mut self.state().pairing;
+        let ours = pairing.begin().map_err(|why| if why == pairing::LOCKED { Error::Locked } else { Error::NotPairing })?;
+        let right = ours == digits(code);
+        pairing.end(right);
+        if right { Ok(()) } else { Err(Error::WrongCode) }
+    }
+
     /// Pairs with the device at `addr` that shows `code`. Spaces in the code are fine.
     pub async fn pair(&self, addr: SocketAddr, code: &str) -> Result<Peer> {
-        let code: String = code.chars().filter(char::is_ascii_digit).collect();
+        let code = digits(code);
         if code.len() != 6 {
             return Err(Error::WrongCode);
         }
@@ -529,6 +539,10 @@ async fn watch(conn: &Connection) {
     }
 }
 
+fn digits(code: &str) -> String {
+    code.chars().filter(char::is_ascii_digit).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -699,5 +713,20 @@ mod tests {
             }
         });
         addr
+    }
+
+    #[tokio::test]
+    async fn a_code_works_once_and_three_wrong_ones_lock_it() {
+        let (a, _rx) = node("A").await;
+        assert!(matches!(a.use_code("123456"), Err(Error::NotPairing)));
+        let code = a.open_pairing();
+        assert!(a.use_code(&format!("{} {}", &code[..3], &code[3..])).is_ok());
+        assert!(matches!(a.use_code(&code), Err(Error::NotPairing)), "spent");
+
+        let code = a.open_pairing();
+        for _ in 0..3 {
+            assert!(matches!(a.use_code(""), Err(Error::WrongCode)));
+        }
+        assert!(matches!(a.use_code(&code), Err(Error::Locked)), "even the right one, for a minute");
     }
 }

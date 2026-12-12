@@ -1,6 +1,6 @@
 //! macOS: a CGEventTap captures (and can swallow) local input; CGEventPost injects.
 
-use super::{Button, Held, InputEvent, Permission, Verdict};
+use super::{Button, Held, InputEvent, KEY_ENTER, Permission, Verdict};
 use core_foundation::base::{Boolean, TCFType};
 use core_foundation::boolean::CFBoolean;
 use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
@@ -266,6 +266,30 @@ impl Injector {
         let repeat = self.held.0.contains(&ev);
         self.held.update(ev);
         let _ = self.post(ev, repeat);
+    }
+
+    pub fn position(&self) -> Option<(f64, f64)> {
+        let at = cursor_pos();
+        Some((at.x, at.y))
+    }
+
+    pub fn text(&mut self, text: &str) {
+        for c in text.chars() {
+            if c == '\n' {
+                // As the key, because apps tell it from a line break that is typed as text.
+                self.inject(InputEvent::Key { code: KEY_ENTER, down: true });
+                self.inject(InputEvent::Key { code: KEY_ENTER, down: false });
+                continue;
+            }
+            for down in [true, false] {
+                let source = CGEventSource::new(CGEventSourceStateID::HIDSystemState);
+                let Ok(e) = source.and_then(|s| CGEvent::new_keyboard_event(s, 0, down)) else { return };
+                e.set_string(c.encode_utf8(&mut [0; 4]));
+                e.set_flags(CGEventFlags::CGEventFlagNull);
+                e.set_integer_value_field(EventField::EVENT_SOURCE_USER_DATA, MARK);
+                e.post(CGEventTapLocation::HID);
+            }
+        }
     }
 
     fn post(&mut self, ev: InputEvent, repeat: bool) -> Result<(), ()> {

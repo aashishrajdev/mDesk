@@ -6,7 +6,7 @@
   import Button from "$lib/ui/Button.svelte";
   import DeviceTile from "$lib/ui/DeviceTile.svelte";
   import Segmented from "$lib/ui/Segmented.svelte";
-  import { KIND, ms, transferText, updateNote } from "$lib/net";
+  import { KIND, linked, linkText, ms, transferText, updateNote } from "$lib/net";
   import type { Me, Nearby, NetEvent, Peer, Side, Transfer } from "$lib/net";
 
   let version = $state("");
@@ -136,7 +136,7 @@
   <main class="dots">
     <div class="label">01 / Your desk</div>
     <h1>Your desk</h1>
-    <p>Computers running mDesk on this network show up here. Click one to pair it, or drop files on it to send them.</p>
+    <p>Computers running mDesk on this network show up here. Click one to pair it, or drop files on it to send them. Phones and tablets join through Pair a device.</p>
     {#if offline}<p class="error" role="alert">{offline}</p>{/if}
 
     <div class="tiles">
@@ -163,10 +163,8 @@
               ? "Update mDesk"
               : t
                 ? transferText(t)
-                : p.rtt == null
-                  ? "Not connected"
-                  : ms(p.rtt)}
-            linked={p.rtt != null}
+                : linkText(p)}
+            linked={linked(p)}
             dropping={dropOn === p.fingerprint}
             selected={selected === p.fingerprint}
             onclick={() => open(p.fingerprint)}
@@ -203,7 +201,7 @@
         </div>
         <dl class="stats">
           <div><dt class="label">Kind</dt><dd class="mono">{KIND[sel.kind]}</dd></div>
-          {#if "rtt" in sel}
+          {#if "rtt" in sel && !sel.web}
             <div><dt class="label">Latency</dt><dd class="mono">{sel.rtt == null ? "–" : ms(sel.rtt)}</dd></div>
           {/if}
         </dl>
@@ -239,6 +237,10 @@
               <p class="label">Push the pointer past that edge of the screen. Ctrl+Alt+Esc brings it back.</p>
             {/if}
           {/if}
+          {#if sel.web && !sel.web.input}
+            <p class="error">To use {sel.name} as a trackpad, allow mDesk under Accessibility in System Settings.</p>
+            <Button onclick={() => invoke("input_permissions", { request: true })}>Open System Settings</Button>
+          {/if}
           <div class="setting">
             <span>Share clipboard</span>
             <Segmented
@@ -247,7 +249,8 @@
             />
           </div>
           {@const moved = transfers.filter((t) => t.peer === sel.fingerprint)}
-          <Button disabled={sel.rtt == null} onclick={() => act("pick_files", sel.fingerprint)}>Send files…</Button>
+          <Button disabled={!sel.web && sel.rtt == null} onclick={() => act("pick_files", sel.fingerprint)}>Send files…</Button>
+          {#if sel.web?.waiting}<p class="label">{linkText(sel)}: open mDesk on {sel.name}, then Files and text.</p>{/if}
           {#each moved as t (t.incoming)}
             <div class="transfer">
               <p aria-live={t.running ? "off" : "polite"}>{transferText(t)}</p>
@@ -258,7 +261,7 @@
               {#if t.incoming}<p class="label">Saved in Downloads/mDesk</p>{/if}
             </div>
           {/each}
-          {#if moved.length}
+          {#if moved.length || sel.web?.waiting}
             <Button variant="quiet" onclick={() => act("stop_transfers", sel.fingerprint)}>
               {moved.some((t) => t.running) ? "Cancel transfers" : "Clear"}
             </Button>

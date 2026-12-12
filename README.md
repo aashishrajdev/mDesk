@@ -13,7 +13,7 @@
   <img alt="macOS" src="https://img.shields.io/badge/macOS-Apple%20silicon%20%7C%20Intel-ff5a1f?labelColor=0b0c0e">
   <img alt="Windows" src="https://img.shields.io/badge/Windows-x64-ff5a1f?labelColor=0b0c0e">
   <img alt="Linux" src="https://img.shields.io/badge/Linux-X11%20%7C%20Wayland-ff5a1f?labelColor=0b0c0e">
-  <img alt="Phones and tablets are planned" src="https://img.shields.io/badge/phones%20%26%20tablets-planned-5c6068?labelColor=0b0c0e">
+  <img alt="Phones and tablets join in their browser" src="https://img.shields.io/badge/phones%20%26%20tablets-in%20the%20browser-5c6068?labelColor=0b0c0e">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-5c6068?labelColor=0b0c0e"></a>
 </p>
 
@@ -34,7 +34,7 @@
 
 > [!NOTE]
 > **mDesk is in early development.** Everything below marked "Built" passes its automated tests on Windows
-> and Linux, but has not been tried between two real computers yet. If you try it, please
+> and Linux, but has not been tried between two real computers, or on a real phone, yet. If you try it, please
 > [tell us what happened](https://github.com/aashishrajdev/mDesk/issues).
 
 <table>
@@ -66,12 +66,24 @@ Copy on one computer, paste on the other. Text and images both work. Each device
 Drag files onto a device on your desk, or pick them with the **Send files** button. You see the progress, you can
 cancel, and each file is checked on arrival before it shows up in `Downloads/mDesk`.
 
-### Your phone and tablet, next
+### Your phone and tablet, with nothing to install
 
-- **iPhone, iPad and Android, with nothing to install:** scan a code and mDesk opens in the browser, to
-  swap files and text and to use the phone as a trackpad.
-- **An Android app for phones and tablets:** clipboard and files, then notifications, texts and calls, then
-  the phone's screen on your computer.
+Scan a code with an iPhone, an iPad or an Android phone, and mDesk opens in its browser:
+
+- The screen becomes a **trackpad**: tap to click, two fingers to scroll. What you type shows up on the
+  computer.
+- **Photos and files** go to the computer in two taps. Files you drop on the phone's tile wait on its page.
+- **Text** goes from one to the other with a button.
+
+<table>
+<tr>
+<td width="50%"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/phone-touch-light.png"><img src="docs/images/phone-touch-dark.png" alt="The trackpad page on a phone: a large dotted touch area, left and right buttons, special keys, and a field to type in."></picture></td>
+<td width="50%"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/phone-share-light.png"><img src="docs/images/phone-share-dark.png" alt="The files and text page on a phone: a button to choose photos or files, two files to save, and a text box to copy to and from the computer."></picture></td>
+</tr>
+</table>
+
+An Android app comes next, for what a web page can't do: notifications, texts, calls, and the phone's screen
+on your computer.
 
 ## Get mDesk
 
@@ -122,10 +134,19 @@ npm run tauri build    # make an installer
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/pair-light.png">
-  <img src="docs/images/pair-dark.png" width="100%" alt="The pairing panel, with a large 6-digit code that expires in 60 seconds, and a field to type the code from the other computer.">
+  <img src="docs/images/pair-dark.png" width="100%" alt="The pairing panel, with a large 6-digit code that expires in 60 seconds, a QR code for phones, and a field to type the code from the other computer.">
 </picture>
 
-**Can't find the other computer?** Allow UDP port 47123 through its firewall, or type its address by hand
+**For a phone or tablet:**
+
+1. Click **Pair a device** on the computer, and scan the QR code with the phone's camera.
+2. The browser warns you once, because your computer made its own certificate. On an iPhone or iPad, tap
+   **Show Details**, then **visit this website**. On Android, tap **Advanced**, then **Proceed**.
+3. To use it as a trackpad with a Mac, allow mDesk under **Accessibility**. The phone's panel has a button for that.
+
+Keep the page in your bookmarks. If the computer gets a new network address, pair again.
+
+**Can't find the other computer?** Allow port 47123 through its firewall (UDP for computers, TCP for phones), or type its address by hand
 in the pairing panel.
 
 **On Linux,** sharing the mouse and keyboard needs X11, GNOME 45 or newer, or KDE Plasma 6.1 or newer.
@@ -133,8 +154,11 @@ in the pairing panel.
 ## Private by design
 
 - **Encrypted end to end,** with TLS 1.3. A device only talks to devices you paired with it.
-- **The pairing code never travels over the network.** It works once, expires after a minute, and three
-  wrong guesses lock pairing for 60 seconds.
+- **The pairing code works once,** expires after a minute, and three wrong guesses lock pairing for 60
+  seconds. Between computers it never travels over the network.
+- **Phones are the exception to check.** A browser can't prove that the page comes from your computer the
+  first time, which is why it warns you. So pair phones on a network you trust. After that, a new warning
+  means something is wrong: don't go on.
 - **Nothing is collected.** No account, no analytics.
 
 > [!IMPORTANT]
@@ -166,8 +190,8 @@ The look is described in [docs/design.md](docs/design.md).
 | Share the clipboard: text and images | Built |
 | Send files, with progress and cancel | Built |
 | Share one mouse and keyboard across Mac, Windows and Linux | Built |
+| iPhone, iPad and Android in the browser: files, text, trackpad | Built |
 | Test it all on real desks | **Next** |
-| iPhone, iPad and Android in the browser: files, text, trackpad | Planned |
 | Android app: clipboard, files, notifications, texts and calls | Planned |
 | Screens: use another device's screen, or make it an extra monitor | Planned |
 | Sound, camera and microphone between devices | Planned |

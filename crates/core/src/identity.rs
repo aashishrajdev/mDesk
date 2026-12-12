@@ -1,6 +1,12 @@
 //! This device's key pair and self-signed certificate, and TLS that trusts peers by fingerprint.
 
-use std::{fmt, fs, io, path::Path, sync::Arc};
+use std::{
+    fmt, fs, io,
+    net::IpAddr,
+    path::Path,
+    sync::{Arc, Mutex},
+    time::{Duration, SystemTime},
+};
 
 use quinn::{
     Connection,
@@ -68,6 +74,37 @@ impl Identity {
         let tls = QuicClientConfig::try_from(tls).expect("ring provides TLS13_AES_128_GCM_SHA256");
         Ok(quinn::ClientConfig::new(Arc::new(tls)))
     }
+}
+
+/// For the page that phones open at `https://{ip}`. Each address has its own certificate in `dir`,
+/// because a phone remembers which one it accepted where. It is not this device's identity.
+pub fn web_tls(dir: &Path, ip: IpAddr) -> Result<Arc<rustls::ServerConfig>> {
+    const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+    // A browser's first connections come together, and must all see the same certificate.
+    static MAKING: Mutex<()> = Mutex::new(());
+    let _making = MAKING.lock().unwrap();
+    let path = dir.join(format!("web-{ip}.bin"));
+    let young = fs::metadata(&path).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|age| age < 800 * DAY));
+    let (cert, key): (Vec<u8>, Vec<u8>) = if young {
+        postcard::from_bytes(&fs::read(&path)?)?
+    } else {
+        // What Apple asks of a web certificate: the address, what it is for, and at most 825 days.
+        let mut params = rcgen::CertificateParams::new(vec![ip.to_string()])?;
+        params.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ServerAuth];
+        params.distinguished_name.push(rcgen::DnType::CommonName, "mDesk");
+        params.not_before = (SystemTime::now() - DAY).into();
+        params.not_after = (SystemTime::now() + 820 * DAY).into();
+        let key = rcgen::KeyPair::generate()?;
+        let made = (params.self_signed(&key)?.der().to_vec(), key.serialize_der());
+        write_atomic(&path, &postcard::to_stdvec(&made)?)?;
+        made
+    };
+    let mut tls = rustls::ServerConfig::builder_with_provider(provider().into())
+        .with_protocol_versions(&[&rustls::version::TLS13])?
+        .with_no_client_auth()
+        .with_single_cert(vec![cert.into()], PrivatePkcs8KeyDer::from(key).into())?;
+    tls.alpn_protocols = vec![b"http/1.1".into()];
+    Ok(Arc::new(tls))
 }
 
 // shortcut: ring has no post-quantum key exchange (hence rustls' deprecation); switch to

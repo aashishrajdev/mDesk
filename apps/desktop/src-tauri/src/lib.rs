@@ -4,6 +4,7 @@ mod net;
 mod saved;
 mod sharing;
 mod transfers;
+mod web;
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -68,7 +69,7 @@ pub fn run() {
         .on_window_event(|window, event| {
             // A pairing code left showing in a closed window would keep accepting guesses.
             if let WindowEvent::Destroyed = event {
-                let _ = net::close_pairing(window.state());
+                let _ = net::close_pairing(window.app_handle().clone(), window.state());
             }
         })
         .build(tauri::generate_context!())

@@ -140,7 +140,7 @@ passed yet.
 ### Checkpoint C: One mouse and keyboard drives all the computers
 
 ### Phase 3: Phones and tablets join
-- [ ] Task 30: mDesk in a phone's browser: scan a QR code, swap files and text, use it as a trackpad
+- [x] Task 30: mDesk in a phone's browser: scan a QR code, swap files and text, use it as a trackpad
       (iPhone, iPad, Android, anything with a browser)
 - [ ] Task 15: Android app for phones and tablets (Rust core via UniFFI, always-on service, pairing)
 - [ ] Task 16: Clipboard between phone and computer
@@ -224,7 +224,7 @@ and the screen stream (Task 23) to take about twice their share.
 | The Play Store doesn't allow SMS and call permissions for apps like this | Low | Distribute the APK directly, which fits "install on your device". |
 | An extra monitor (Task 33) needs a virtual display driver on Windows, and an unofficial macOS interface | High | Use an existing signed open-source driver on Windows. Try both before building the rest. |
 | A webcam for other apps (Task 36) needs a signed system extension on macOS | High | Wait for the Apple Developer ID. Windows 11 and Linux work without one. |
-| A web page that types on your computer is a target on shared Wi-Fi | High | Encrypt it, and pair it with a code like any device. Task 30 starts with that. |
+| A web page that types on your computer is a target on shared Wi-Fi | High | Only HTTPS, a one-time code, a token per phone, and nothing listens unless a phone is paired or the code is showing. What is left: on the very first visit the browser can't tell our certificate from an impostor's, so the README says to pair on a network you trust. |
 | iOS lets no app read texts, calls or other apps' notifications | Med | Say so in the app. It affects every app like this. |
 | Large scope | High | Every checkpoint leaves a usable app. Stop at any checkpoint and still have something that works. |
 

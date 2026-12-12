@@ -10,6 +10,8 @@
 
   const LIFETIME = 60; // seconds a code is shown, as the design promises
   let code = $state("");
+  // The page for phones: its address and a QR code with the code in it, or why there is none.
+  let web = $state<{ url: string; qr: string } | { error: string }>();
   let left = $state(LIFETIME);
   let deadline = 0;
   let addr = $state("");
@@ -22,7 +24,7 @@
   const there = $derived(target?.name ?? "the other device");
 
   async function show() {
-    code = await invoke<string>("open_pairing");
+    ({ code, web } = await invoke<{ code: string; web: typeof web }>("open_pairing"));
     deadline = Date.now() + LIFETIME * 1000;
     left = LIFETIME;
   }
@@ -72,6 +74,21 @@
     <div class="bar" aria-hidden="true"><div style:width="{(left / LIFETIME) * 100}%"></div></div>
     <span class="label">Waiting · {left} s</span>
   </div>
+  {#if web && "url" in web}
+    <div class="phone">
+      <img src="data:image/svg+xml,{encodeURIComponent(web.qr)}" width="148" height="148" alt="QR code of the page for phones" />
+      <div>
+        <h3>iPhone, iPad or Android</h3>
+        <p class="muted">
+          Scan this with the camera. The browser warns once, because this computer made its own certificate: choose
+          Show Details or Advanced, then go on to the page.
+        </p>
+      </div>
+      <p class="label">Or open {web.url}</p>
+    </div>
+  {:else if web}
+    <p class="error">{web.error}</p>
+  {/if}
 {:else if left === 0}
   <div class="wait">
     <span class="label">Code expired</span>
@@ -152,6 +169,24 @@
   .bar div {
     height: 100%;
     background: var(--accent);
+  }
+  .phone {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: var(--space-3) var(--space-4);
+    align-items: center;
+  }
+  .phone img {
+    border-radius: var(--radius); /* the code stays black on white, or cameras miss it */
+  }
+  .phone .muted {
+    margin-top: var(--space-2);
+    font-size: 13px;
+  }
+  .phone .label {
+    grid-column: 1 / -1;
+    margin: 0;
+    text-transform: none;
   }
   form {
     border-top: 1px solid var(--line);

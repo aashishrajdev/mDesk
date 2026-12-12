@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0c0e" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f3ef" />
+    <title>mDesk</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22'%3E%3Crect x='1' y='4' width='14' height='10' rx='2' fill='%239ba1a9'/%3E%3Crect x='12' y='8' width='9' height='10' rx='2' fill='%23ff5a1f'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/phone.css" />
+    <script src="/phone.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+        <rect x="1" y="4" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" />
+        <rect class="other" x="12" y="8" width="9" height="10" rx="2" />
+      </svg>
+      <h1 id="computer">mDesk</h1>
+      <span id="link" class="label" role="status" hidden></span>
+    </header>
+
+    <main id="pair" hidden>
+      <form id="pair-form">
+        <h2>Type the code from your computer</h2>
+        <p class="muted">On the computer, open mDesk and choose Pair a device. The code works once.</p>
+        <label for="code" class="label">6-digit code</label>
+        <input id="code" class="mono" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required />
+        <button class="primary">Link</button>
+        <p id="pair-error" class="note" role="alert" hidden></p>
+      </form>
+    </main>
+
+    <main id="desk" data-tab="touch" hidden>
+      <section id="touch" aria-label="Trackpad and keyboard">
+        <div id="pad" class="dots">
+          <p id="blocked" class="note" hidden>
+            The Mac has to allow this first. On it, open System Settings, Privacy &amp; Security, Accessibility, and
+            switch on mDesk.
+          </p>
+          <p id="hint" class="label">Tap to click · 2 fingers to scroll or right-click · tap, then hold to drag</p>
+        </div>
+        <div class="clicks">
+          <button data-button="Left">Left</button>
+          <button data-button="Right">Right</button>
+        </div>
+        <div class="keys" aria-label="Keys" role="group">
+          <button data-key="1">Esc</button>
+          <button data-key="15">Tab</button>
+          <button data-mod="29" aria-pressed="false">Ctrl</button>
+          <button data-mod="56" aria-pressed="false" id="alt">Alt</button>
+          <button data-mod="125" aria-pressed="false" id="meta">Win</button>
+          <button data-key="111" aria-label="Delete">Del</button>
+          <button data-key="105" aria-label="Left arrow">←</button>
+          <button data-key="108" aria-label="Down arrow">↓</button>
+          <button data-key="103" aria-label="Up arrow">↑</button>
+          <button data-key="106" aria-label="Right arrow">→</button>
+        </div>
+        <form id="type-form">
+          <input id="type" aria-label="Type on the computer" placeholder="Type on the computer" autocomplete="off"
+            autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="enter" />
+        </form>
+      </section>
+
+      <section id="share" aria-label="Files and text">
+        <div class="block">
+          <h2>Send files</h2>
+          <label class="button primary" for="files">Choose photos or files</label>
+          <input id="files" class="sr-only" type="file" multiple />
+          <ul id="sent"></ul>
+        </div>
+        <div class="block">
+          <h2>Files for you</h2>
+          <p id="no-files" class="muted">Files that are dropped on this device on the computer wait here.</p>
+          <ul id="offers"></ul>
+        </div>
+        <div class="block">
+          <h2><label for="text">Text</label></h2>
+          <textarea id="text" rows="4"></textarea>
+          <div class="pair-of-buttons">
+            <button id="put">Copy to computer</button>
+            <button id="get">Get from computer</button>
+          </div>
+          <p id="no-clipboard" class="note" hidden>Clipboard sharing is off on the computer.</p>
+        </div>
+        <div class="block">
+          <h2><label for="speed">Pointer speed</label></h2>
+          <input id="speed" type="range" min="0.5" max="3" step="0.1" value="1.2" />
+        </div>
+        <button id="forget" class="quiet">Forget this computer</button>
+      </section>
+    </main>
+
+    <p id="toast" role="status" hidden></p>
+    <nav id="tabs" hidden>
+      <button data-tab="touch" aria-current="true">Trackpad</button>
+      <button data-tab="share">Files and text<span id="badge" class="mono" hidden></span></button>
+    </nav>
+  </body>
+</html>

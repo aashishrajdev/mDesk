@@ -19,7 +19,7 @@ use image::{
 use mdesk_core::{Clip, Message};
 use tauri::{AppHandle, Manager};
 
-use crate::{net::Net, saved};
+use crate::{net::Net, saved, web::Web};
 
 type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 
@@ -78,6 +78,13 @@ impl Clipboard {
         saved::save(&self.off_file, &new)?;
         *off = new;
         Ok(())
+    }
+
+    pub fn text(&self) -> Option<String> {
+        match lock(&self.board).read() {
+            Some(Content::Text(text)) => Some(text),
+            _ => None,
+        }
     }
 
     /// Puts a device's copy on this computer's clipboard.
@@ -212,7 +219,11 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 #[tauri::command]
 pub fn share_clipboard(app: AppHandle, fingerprint: String, on: bool) -> std::result::Result<(), String> {
     let clipboard = app.try_state::<Clipboard>().ok_or("The clipboard is not available")?;
-    clipboard.share_with(fingerprint, on).map_err(|e| e.to_string())
+    clipboard.share_with(fingerprint, on).map_err(|e| e.to_string())?;
+    if let Some(web) = app.try_state::<Arc<Web>>() {
+        web.touch();
+    }
+    Ok(())
 }
 
 #[cfg(test)]

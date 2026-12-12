@@ -34,11 +34,12 @@ jobs:
       - run: npm run build
         working-directory: apps/desktop
       - run: cargo test --workspace
-      # These use the real clipboard, keyboard and mouse, so they are ignored by default.
+      # These use the real clipboard, keyboard and mouse, so they are ignored by default. The skipped one only
+      # serves the phone page for someone to try.
       - if: runner.os == 'Linux'
-        run: xvfb-run -a cargo test -p mdesk --lib -- --ignored
+        run: xvfb-run -a cargo test -p mdesk --lib -- --ignored --skip serves_the_page
       - if: runner.os == 'Windows'
-        run: cargo test -p mdesk --lib -- --ignored
+        run: cargo test -p mdesk --lib -- --ignored --skip serves_the_page
 
   installers:
     needs: test

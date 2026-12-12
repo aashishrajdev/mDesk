@@ -9,6 +9,9 @@
 //!   the handler returns something else than `There`.
 //! - `Injector::default()` and `inject(&mut self, InputEvent)` replay events. Dropping an
 //!   `Injector` releases every key and button it still holds.
+//! - `Injector::position()` is where the cursor is now, or None where the OS doesn't tell (Wayland).
+//!   There, a move to NaN goes by its `dx` and `dy` instead.
+//! - `Injector::text(&mut self, &str)` types text whatever the keyboard layout (on Linux: a US one).
 //! - `permissions()` lists what the OS requires; `request_permission()` asks for the first one
 //!   that is missing.
 
@@ -39,6 +42,31 @@ pub use backend::{Capture, Injector, permissions, start};
 
 /// The evdev code of Esc.
 pub const KEY_ESC: u16 = 1;
+
+pub const KEY_ENTER: u16 = 28;
+pub const KEY_SHIFT: u16 = 42;
+
+/// The key that types `c`, and whether it takes Shift.
+// shortcut: a US layout, so on others some shortcuts (all systems) and letters (Linux) come out as
+// their neighbours; ask the OS for the layout when someone uses another one.
+pub fn us_key(c: char) -> Option<(u16, bool)> {
+    const ROWS: [(u16, &str, &str); 5] = [
+        (2, "1234567890-=", "!@#$%^&*()_+"),
+        (16, "qwertyuiop[]", "QWERTYUIOP{}"),
+        (30, "asdfghjkl;'`", "ASDFGHJKL:\"~"),
+        (43, "\\zxcvbnm,./", "|ZXCVBNM<>?"),
+        (57, " ", ""),
+    ];
+    match c {
+        '\n' => return Some((KEY_ENTER, false)),
+        '\t' => return Some((15, false)),
+        _ => {}
+    }
+    ROWS.iter().find_map(|(first, plain, shifted)| {
+        let at = |row: &str| row.chars().position(|k| k == c).map(|i| first + i as u16);
+        at(plain).map(|code| (code, false)).or_else(|| at(shifted).map(|code| (code, true)))
+    })
+}
 
 /// What the OS needs before mDesk can share the mouse and keyboard.
 #[derive(Serialize)]
@@ -103,5 +131,18 @@ pub fn input_test_start() -> Result<(), String> {
 pub fn input_test_stop() {
     if TEST.lock().unwrap_or_else(PoisonError::into_inner).take().is_some() {
         println!("input test off");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::us_key;
+
+    #[test]
+    fn finds_the_key_of_a_character() {
+        for (c, key) in [('a', (30, false)), ('A', (30, true)), ('z', (44, false)), ('?', (53, true)), ('0', (11, false))] {
+            assert_eq!(us_key(c), Some(key), "{c}");
+        }
+        assert_eq!((us_key(' '), us_key('`'), us_key('é')), (Some((57, false)), Some((41, false)), None));
     }
 }

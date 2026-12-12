@@ -1,5 +1,5 @@
 // Shapes of what src-tauri/src/net.rs returns.
-export type Kind = "mac" | "windows" | "linux" | "android";
+export type Kind = "mac" | "windows" | "linux" | "android" | "iphone" | "ipad" | "browser";
 export type Me = { name: string; kind: Kind; fingerprint: string; version: number; addr: string | null };
 export type Side = "left" | "right" | "above" | "below";
 export type Peer = {
@@ -11,6 +11,9 @@ export type Peer = {
   clipboard: boolean;
   /** Where it sits, to share the mouse and keyboard, and whether it can take them now. */
   input: { side: Side | null; ready: boolean } | null;
+  /** A phone or tablet that uses the page: whether that is open, how many files wait there for a
+      tap, and whether this computer lets it move the pointer. */
+  web?: { connected: boolean; waiting: number; input: boolean };
 };
 export type Nearby = { name: string; kind: Kind; fingerprint: string; addr: string; version: number };
 /** All files going one way between this device and a peer. */
@@ -25,7 +28,23 @@ export type Transfer = {
 };
 export type NetEvent = { type: string; fingerprint?: string; theirs?: number };
 
-export const KIND: Record<Kind, string> = { mac: "macOS", windows: "Windows", linux: "Linux", android: "Android" };
+export const KIND: Record<Kind, string> = {
+  mac: "macOS",
+  windows: "Windows",
+  linux: "Linux",
+  android: "Android",
+  iphone: "iPhone",
+  ipad: "iPad",
+  browser: "Browser",
+};
+
+export const linked = (p: Peer) => (p.web ? p.web.connected : p.rtt != null);
+
+export function linkText(p: Peer) {
+  if (p.web?.waiting) return `${files(p.web.waiting)} to save there`;
+  if (p.web) return p.web.connected ? "Linked" : "Page not open";
+  return p.rtt == null ? "Not connected" : ms(p.rtt);
+}
 
 const files = (n: number) => (n === 1 ? "1 file" : `${n} files`);
 
