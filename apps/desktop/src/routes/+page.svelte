@@ -211,8 +211,8 @@
           <p class="error">{updateNote(sel.name, mismatch[sel.fingerprint], me.version)}</p>
         {/if}
         {#if "clipboard" in sel}
-          <!-- A phone can't take the mouse. With a place from before, it can still be taken off. -->
-          {#if sel.input && (sel.kind !== "android" || sel.input.side)}
+          <!-- A phone can't take the mouse. -->
+          {#if sel.input && sel.kind !== "android"}
             {@const { side, ready } = sel.input}
             <div class="setting">
               <label for="side">Share mouse and keyboard</label>

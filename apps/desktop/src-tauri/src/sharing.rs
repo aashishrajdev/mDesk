@@ -62,10 +62,12 @@ pub fn start(app: &AppHandle, node: &Node) {
         let sides_file = app.path().app_data_dir()?.join("sides.json");
         Ok((saved::load(&sides_file)?, sides_file))
     };
-    let (sides, sides_file) = match opened() {
+    let (mut sides, sides_file): (HashMap<String, Side>, _) = match opened() {
         Ok(opened) => opened,
         Err(e) => return eprintln!("mouse and keyboard sharing is off: {e}"),
     };
+    // Version 0.1.0 let a phone have a side, though it can't take the mouse.
+    sides.retain(|fp, _| !node.peers().iter().any(|p| p.fingerprint == *fp && p.kind == DeviceKind::Android));
     let view = Arc::new(Mutex::new(View::default()));
     let inputs = node.inputs();
     thread::spawn({
