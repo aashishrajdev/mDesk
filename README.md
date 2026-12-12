@@ -141,13 +141,6 @@ in the pairing panel.
 
 ## How it works
 
-```mermaid
-flowchart LR
-    A["<b>Mac</b><br>mDesk"] <-- "one encrypted QUIC link" --> B["<b>Windows</b><br>mDesk"]
-    B <--> C["<b>Linux</b><br>mDesk"]
-    A <--> C
-```
-
 Computers announce themselves on the local network (mDNS) and keep one QUIC connection to each paired
 device. Mouse moves go as small unordered packets, so a lost one never holds up the next. Clicks, keys, the
 clipboard and files go on reliable streams, with input ahead of everything else.
@@ -156,7 +149,8 @@ clipboard and files go on reliable streams, with input ahead of everything else.
 | --- | --- |
 | [`crates/core`](crates/core): discovery, pairing, the encrypted link, input, clipboard, files | Rust, [quinn](https://github.com/quinn-rs/quinn) |
 | [`apps/desktop`](apps/desktop): the app for Mac, Windows and Linux | [Tauri 2](https://tauri.app), Svelte |
-| [`docs/design.md`](docs/design.md): how it looks, and why | |
+
+The look is described in [docs/design.md](docs/design.md).
 
 ## Roadmap
 
