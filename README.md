@@ -1,67 +1,182 @@
-# mDesk
+<p align="center"><img src="docs/images/icon.svg" width="104" alt=""></p>
 
-Your computers and phone as one desk: shared mouse and keyboard, clipboard, files, and your phone's
-screen, texts and calls. Devices talk directly over your own network. No account, no server, no cloud.
+<h1 align="center">mDesk</h1>
 
-> **Early development.** There are no installers yet, and nothing has been tested between two real
-> devices. Expect rough edges.
+<p align="center">
+  <b>Your Mac, PC and Linux box, working as one desk.</b><br>
+  One mouse and keyboard. One clipboard. Drop a file on a computer and it's there.<br>
+  <sub>Free and open source. No account, no server, no cloud.</sub>
+</p>
 
-## What works
+<p align="center">
+  <a href="https://github.com/aashishrajdev/mDesk/actions/workflows/build.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/aashishrajdev/mDesk/build.yml?branch=main&label=build&labelColor=0b0c0e"></a>
+  <img alt="macOS" src="https://img.shields.io/badge/macOS-Apple%20silicon%20%7C%20Intel-ff5a1f?labelColor=0b0c0e">
+  <img alt="Windows" src="https://img.shields.io/badge/Windows-x64-ff5a1f?labelColor=0b0c0e">
+  <img alt="Linux" src="https://img.shields.io/badge/Linux-X11%20%7C%20Wayland-ff5a1f?labelColor=0b0c0e">
+  <img alt="Android is planned" src="https://img.shields.io/badge/Android-planned-5c6068?labelColor=0b0c0e">
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-5c6068?labelColor=0b0c0e"></a>
+</p>
 
-| Feature | Status |
-| --- | --- |
-| Find devices on the same network and pair them with a 6-digit code | Built |
-| Share the clipboard (text and images), with a switch for each device | Built |
-| Send files: drop them on a device, see progress, cancel | Built |
-| Share one mouse and keyboard | In progress: macOS, Windows and Linux can read and replay input, but not across devices yet |
-| Android app: clipboard, files, notifications, texts, calls, screen | Planned |
+<p align="center">
+  <a href="#what-it-does"><b>What it does</b></a> ·
+  <a href="#get-mdesk"><b>Get mDesk</b></a> ·
+  <a href="#set-up-your-desk"><b>Set up</b></a> ·
+  <a href="#private-by-design"><b>Privacy</b></a> ·
+  <a href="#how-it-works"><b>How it works</b></a> ·
+  <a href="#roadmap"><b>Roadmap</b></a>
+</p>
 
-"Built" means it compiles and passes its automated tests. Progress is tracked in
-[tasks/todo.md](tasks/todo.md), and the full plan is in [tasks/plan.md](tasks/plan.md).
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/desk-light.png">
+  <img src="docs/images/desk-dark.png" width="100%" alt="The mDesk window: a MacBook in the middle, a Linux box on its left and a Windows PC on its right. The panel of the PC has a place picker for the mouse and keyboard, a clipboard switch and a button to send files.">
+</picture>
+<p align="center"><sub>Your devices, placed the way they stand on your real desk. Shown with sample devices.</sub></p>
 
-## Run it
+> [!NOTE]
+> **mDesk is in early development.** Everything below marked "Built" passes its automated tests on Windows
+> and Linux, but has not been tried between two real computers yet. If you try it, please
+> [tell us what happened](https://github.com/aashishrajdev/mDesk/issues).
 
-You need [Rust](https://rustup.rs) and Node 22 or newer.
+<table>
+<tr>
+<td width="25%" valign="top"><b>Any pairing</b><br>Mac, Windows and Linux in any mix. Every computer runs the same app, and none of them is the boss.</td>
+<td width="25%" valign="top"><b>Connects by itself</b><br>Pair once with a 6-digit code. After that, devices find each other whenever they share a network.</td>
+<td width="25%" valign="top"><b>Stays home</b><br>Devices talk straight to each other, encrypted. There is no server to trust, or to go down.</td>
+<td width="25%" valign="top"><b>Stays small</b><br>Rust inside, and the system's own web view outside. The Windows installer is under 3 MB, the Mac one under 4 MB.</td>
+</tr>
+</table>
 
-On Linux, sharing the mouse and keyboard needs X11, GNOME 45 or newer, or KDE Plasma 6.1 or newer.
-On Debian or Ubuntu, install these first:
+## What it does
+
+### One mouse and keyboard
+
+Tell mDesk where the other computer stands: left, right, above or below. Push the pointer past that edge
+and it keeps going on the next screen, with your keyboard following along. Push it back to come home.
+
+- Clicks land where you aimed them, even when the network hiccups.
+- If the connection drops, no key stays stuck, and you get your mouse back within about a second.
+- `Ctrl` + `Alt` + `Esc` brings the pointer back from anywhere.
+
+### One clipboard
+
+Copy on one computer, paste on the other. Text and images both work. Each device has its own switch.
+
+### Files that land where you drop them
+
+Drag files onto a device on your desk, or pick them with the **Send files** button. You see the progress, you can
+cancel, and each file is checked on arrival before it shows up in `Downloads/mDesk`.
+
+### Your phone, next
+
+An Android app is planned: clipboard and files first, then notifications, texts and calls, then the
+phone's screen on your computer.
+
+## Get mDesk
+
+Every change to the code builds fresh installers for all systems:
+
+1. Open the [list of successful builds](https://github.com/aashishrajdev/mDesk/actions/workflows/build.yml?query=branch%3Amain+is%3Asuccess) and click the top one. You need to be signed in to GitHub.
+2. Scroll down to **Artifacts** and download the one for your system:
+
+| System | Artifact | Inside |
+| --- | --- | --- |
+| Mac with Apple silicon | `mdesk-mac-arm64` | `.dmg` |
+| Mac with Intel | `mdesk-mac-x64` | `.dmg` |
+| Windows | `mdesk-windows-x64` | installer |
+| Linux | `mdesk-linux-x64` | `.deb` and `.AppImage` |
+
+The apps aren't signed yet, so your system warns you the first time:
+
+- **macOS:** open mDesk once, then go to **System Settings › Privacy & Security** and click **Open Anyway**.
+- **Windows:** click **More info**, then **Run anyway**.
+
+<details>
+<summary><b>Or build it yourself</b></summary>
+
+You need [Rust](https://rustup.rs) and Node 22 or newer. On Debian or Ubuntu, also install:
 
 ```sh
 sudo apt-get install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
 ```
 
-Then, on each computer:
+Then:
 
 ```sh
-cd apps/desktop
+git clone https://github.com/aashishrajdev/mDesk
+cd mDesk/apps/desktop
 npm install
-npm run tauri dev
+npm run tauri dev      # run it
+npm run tauri build    # make an installer
 ```
 
-To pair two computers:
+</details>
 
-1. Open mDesk on both. They need to be on the same network.
-2. Click **Pair a device** on both.
-3. On one of them, type the 6-digit code the other one shows.
+## Set up your desk
 
-They reconnect by themselves after that. If they can't find each other, allow UDP port 47123 through
-the firewall, or type the other computer's address by hand.
+1. Open mDesk on both computers, on the same network.
+2. Click **Pair a device** on both, and type the code from one into the other.
+3. Click the other computer and choose its place under **Share mouse and keyboard**. A Mac also needs
+   the Accessibility and Input Monitoring permissions; the panel has a button that takes you there.
 
-## Privacy and security
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/pair-light.png">
+  <img src="docs/images/pair-dark.png" width="100%" alt="The pairing panel, with a large 6-digit code that expires in 60 seconds, and a field to type the code from the other computer.">
+</picture>
 
-- Everything between devices is encrypted (QUIC with TLS 1.3). A device only accepts the ones you paired.
-- Three wrong codes lock pairing for 60 seconds.
-- Received files are checked against their BLAKE3 hash and saved in `Downloads/mDesk`.
-- **Clipboard sharing is on by default and includes copied passwords.** Switch it off for a device in
-  its panel.
+**Can't find the other computer?** Allow UDP port 47123 through its firewall, or type its address by hand
+in the pairing panel.
 
-## Layout
+**On Linux,** sharing the mouse and keyboard needs X11, GNOME 45 or newer, or KDE Plasma 6.1 or newer.
 
-- `crates/core`: discovery, pairing, encrypted link, clipboard and files (Rust, shared by every device)
-- `apps/desktop`: the Mac, Windows and Linux app (Tauri 2 and Svelte)
-- `docs/design.md`: design rules
+## Private by design
 
-## Test
+- **Encrypted end to end,** with TLS 1.3. A device only talks to devices you paired with it.
+- **The pairing code never travels over the network.** It works once, expires after a minute, and three
+  wrong guesses lock pairing for 60 seconds.
+- **Nothing is collected.** No account, no analytics.
+
+> [!IMPORTANT]
+> Clipboard sharing is on as soon as you pair, and that includes passwords you copy. You can switch it
+> off for each device in its panel.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["<b>Mac</b><br>mDesk"] <-- "one encrypted QUIC link" --> B["<b>Windows</b><br>mDesk"]
+    B <--> C["<b>Linux</b><br>mDesk"]
+    A <--> C
+```
+
+Computers announce themselves on the local network (mDNS) and keep one QUIC connection to each paired
+device. Mouse moves go as small unordered packets, so a lost one never holds up the next. Clicks, keys, the
+clipboard and files go on reliable streams, with input ahead of everything else.
+
+| Part | Made with |
+| --- | --- |
+| [`crates/core`](crates/core): discovery, pairing, the encrypted link, input, clipboard, files | Rust, [quinn](https://github.com/quinn-rs/quinn) |
+| [`apps/desktop`](apps/desktop): the app for Mac, Windows and Linux | [Tauri 2](https://tauri.app), Svelte |
+| [`docs/design.md`](docs/design.md): how it looks, and why | |
+
+## Roadmap
+
+| | Status |
+| --- | --- |
+| Find and pair devices on the same network | Built |
+| Share the clipboard: text and images | Built |
+| Send files, with progress and cancel | Built |
+| Share one mouse and keyboard across Mac, Windows and Linux | Built |
+| Test it all on real desks | **Next** |
+| Android: clipboard and files | Planned |
+| Android: notifications, texts and calls | Planned |
+| Android: the phone's screen on your computer | Planned |
+
+The full plan is in [tasks/plan.md](tasks/plan.md), and the details of every step in [tasks/todo.md](tasks/todo.md).
+
+## Contributing
+
+The most useful thing right now is trying mDesk on two real computers and
+[reporting what breaks](https://github.com/aashishrajdev/mDesk/issues). To check a change before you send it:
 
 ```sh
 cargo test --workspace
@@ -70,5 +185,5 @@ cd apps/desktop && npm run check
 
 ## License
 
-[MIT](LICENSE). mDesk is inspired by [TwinDesk](https://github.com/InukaAsith/TwinDesk) and shares no
-code with it.
+[MIT](LICENSE). Inspired by [TwinDesk](https://github.com/InukaAsith/TwinDesk), and built from scratch
+without its code.

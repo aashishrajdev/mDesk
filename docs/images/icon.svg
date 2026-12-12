@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="mDesk">
+  <rect width="128" height="128" rx="28" fill="#0b0c0e"/>
+  <rect x="22" y="34" width="62" height="44" rx="9" fill="none" stroke="#ecedef" stroke-width="7"/>
+  <rect x="68" y="52" width="40" height="44" rx="9" fill="#ff5a1f" stroke="#0b0c0e" stroke-width="5"/>
+</svg>
